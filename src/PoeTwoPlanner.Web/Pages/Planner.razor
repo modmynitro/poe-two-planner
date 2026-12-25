@@ -1,5 +1,6 @@
 @page "/"
 @using PoeTwoPlanner.Core.Build
+@using PoeTwoPlanner.Core.Character
 @using PoeTwoPlanner.Core.Planning
 @using PoeTwoPlanner.Core.Tree
 @using PoeTwoPlanner.Web.Components
@@ -89,6 +90,11 @@ else
                 </section>
             }
 
+            <CharacterSyncPanel Tree="_tree" @bind-Input="_characterInput" Character="_character" Comparison="Comparison"
+                                Error="@_characterError" PlanClassIndex="_allocation.ClassIndex" PlanAscendancyId="@_allocation.AscendancyId"
+                                @bind-ShowOnTree="_showDiff" OnCompare="CompareCharacterAsync" OnClear="ClearCharacterAsync"
+                                OnLocate="skill => _view!.FocusAsync(skill, 5000)" />
+
             <section>
                 <label class="field">
                     <span>Search nodes</span>
@@ -119,13 +125,18 @@ else
                 <span><i class="dot ws2"></i>weapon set 2</span>
                 <span><i class="dot add"></i>will add</span>
                 <span><i class="dot rem"></i>will remove</span>
+                @if (_character is not null && _showDiff)
+                {
+                    <span><i class="dot missing"></i>to take</span>
+                    <span><i class="dot extra"></i>to refund</span>
+                }
             </section>
             <p class="hint">Drag to pan, scroll to zoom. Click a node to take the shortest path to it; click an allocated node to remove it and what depends on it.</p>
         </aside>
 
         <main class="tree-area">
             <TreeView @ref="_view" Tree="_tree" Art="_art" Allocation="_allocation" WeaponSets="_weaponSets" Search="@_search"
-                      Preview="_preview" PreviewRemoves="_previewRemoves"
+                      Diff="@(_showDiff ? Comparison : null)" Preview="_preview" PreviewRemoves="_previewRemoves"
                       OnNodeClicked="OnNodeClicked" OnNodeHovered="OnNodeHovered" />
             <div class="zoom-controls">
                 <button @onclick="() => _view!.ZoomAsync(0.7)" title="Zoom in">+</button>
@@ -149,6 +160,7 @@ else
 
 @code {
     private const string DraftKey = "poe2planner.draft";
+    private const string CharacterKey = "poe2planner.character";
 
     private PassiveTree? _tree;
     private PoeTwoPlanner.Core.Sprites.NodeArt? _art;
@@ -169,6 +181,29 @@ else
     private IReadOnlyList<int> _preview = [];
     private bool _previewRemoves;
     private IJSObjectReference? _module;
+
+    private string? _characterInput;
+    private CharacterSnapshot? _character;
+    private string? _characterError;
+    private bool _showDiff = true;
+    private PlanComparison? _comparison;
+    private (Allocation?, int, CharacterSnapshot?, object?) _comparisonKey;
+
+    /// <summary>The plan compared with the synced character; recomputed only when either changes.</summary>
+    private PlanComparison? Comparison
+    {
+        get
+        {
+            if (_character is null || _allocation is null) return null;
+            var key = (_allocation, _allocation.Version, _character, (object?)_weaponSets);
+            if (key != _comparisonKey)
+            {
+                _comparisonKey = key;
+                _comparison = PlanComparison.Compare(_allocation, _character, _weaponSets);
+            }
+            return _comparison;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -203,6 +238,42 @@ else
                 // A broken draft is not worth bothering the user about; start fresh.
             }
         }
+
+        _characterInput = await _module.InvokeAsync<string?>("loadDraft", CharacterKey);
+        if (!string.IsNullOrWhiteSpace(_characterInput))
+        {
+            ReadCharacter();
+            StateHasChanged();
+        }
+    }
+
+    private async Task CompareCharacterAsync()
+    {
+        ReadCharacter();
+        if (_character is not null && _module is not null)
+            await _module.InvokeVoidAsync("saveDraft", CharacterKey, _characterInput ?? "");
+    }
+
+    private void ReadCharacter()
+    {
+        try
+        {
+            _character = CharacterInput.Parse(_characterInput ?? "", _tree!);
+            _characterError = null;
+        }
+        catch (CharacterImportException ex)
+        {
+            _character = null;
+            _characterError = ex.Message;
+        }
+    }
+
+    private async Task ClearCharacterAsync()
+    {
+        _character = null;
+        _characterInput = null;
+        _characterError = null;
+        if (_module is not null) await _module.InvokeVoidAsync("saveDraft", CharacterKey, "");
     }
 
     private void NewAllocation(int classIndex, string? ascendancyId = null)

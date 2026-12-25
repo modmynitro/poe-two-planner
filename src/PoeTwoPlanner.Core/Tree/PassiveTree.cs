@@ -65,7 +65,8 @@ public readonly record struct ArcCenter(double X, double Y);
 
 public sealed record PassiveClass(int Index, string Name, IReadOnlyList<Ascendancy> Ascendancies);
 
-public sealed record Ascendancy(string Id, string Name, int ClassIndex);
+/// <param name="Slot">1-based position in the class's ascendancy list in the tree data, as used by tree links.</param>
+public sealed record Ascendancy(string Id, string Name, int ClassIndex, int Slot);
 
 public sealed class PassiveTree
 {

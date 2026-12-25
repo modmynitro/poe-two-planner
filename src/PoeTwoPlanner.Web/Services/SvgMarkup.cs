@@ -83,10 +83,28 @@ public sealed class SvgMarkup(PassiveTree tree, NodeArt? art)
         return sb.ToString();
     }
 
-    /// <summary>Rings for weapon-set nodes and search matches.</summary>
-    public string Marks(Allocation allocation, IReadOnlyDictionary<int, int> weaponSets, string? search)
+    /// <summary>How many upcoming steps get a number on the tree.</summary>
+    public const int NumberedSteps = 20;
+
+    /// <summary>Rings for weapon-set nodes, search matches and differences to a character, plus next-step numbers.</summary>
+    public string Marks(Allocation allocation, IReadOnlyDictionary<int, int> weaponSets, string? search, PlanComparison? diff)
     {
         var sb = new StringBuilder();
+        if (diff is not null)
+        {
+            foreach (var s in diff.Extra)
+                if (IsVisible(Tree[s], allocation)) AppendRing(sb, Tree[s], "extra");
+            foreach (var s in diff.Missing)
+                if (IsVisible(Tree[s], allocation)) AppendRing(sb, Tree[s], "missing");
+            for (var i = 0; i < Math.Min(NumberedSteps, diff.Missing.Count); i++)
+            {
+                var n = Tree[diff.Missing[i]];
+                if (!IsVisible(n, allocation)) continue;
+                sb.Append("<text class=\"step\" x=\"").Append(F(n.X)).Append("\" y=\"")
+                    .Append(F(n.Y - HitRadius(n) - 30)).Append("\">").Append(i + 1).Append("</text>");
+            }
+        }
+
         foreach (var (skill, ws) in weaponSets)
             if (allocation.IsAllocated(skill) && IsVisible(Tree[skill], allocation)) AppendRing(sb, Tree[skill], "ws" + ws);
 

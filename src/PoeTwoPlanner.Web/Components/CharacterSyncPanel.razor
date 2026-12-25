@@ -1,0 +1,123 @@
+@using PoeTwoPlanner.Core.Character
+@using PoeTwoPlanner.Core.Planning
+@using PoeTwoPlanner.Core.Tree
+@using PoeTwoPlanner.Web.Services
+
+<section class="sync">
+    <h2>Character sync</h2>
+    <textarea value="@Input" @oninput="e => InputChanged.InvokeAsync(e.Value?.ToString())" rows="3"
+              placeholder="Paste your character's passive tree link (pathofexile2.com/game/passive-skill-tree/…) or character JSON from the PoE API"></textarea>
+    <div class="row">
+        <button class="button primary" @onclick="() => OnCompare.InvokeAsync()" disabled="@string.IsNullOrWhiteSpace(Input)">Compare</button>
+        @if (Character is not null)
+        {
+            <button class="button" @onclick="() => OnClear.InvokeAsync()">Clear</button>
+        }
+    </div>
+
+    @if (Error is not null)
+    {
+        <p class="error">@Error</p>
+    }
+
+    @if (Character is not null && Comparison is { } cmp)
+    {
+        <p class="hint">
+            From @Character.Source: @ClassLabel(Character.ClassIndex, Character.AscendancyId),
+            @Character.Nodes.Count passives.
+        </p>
+        @if (!cmp.ClassMatches || !cmp.AscendancyMatches)
+        {
+            <p class="warning">
+                The plan is @ClassLabel(PlanClassIndex, PlanAscendancyId), the character is @ClassLabel(Character.ClassIndex, Character.AscendancyId).
+            </p>
+        }
+        @if (Character.UnknownNodes.Count > 0)
+        {
+            <p class="warning">@Character.UnknownNodes.Count passive(s) are not in this tree version and were ignored.</p>
+        }
+
+        @if (cmp.IsInSync)
+        {
+            <p class="in-sync">The character matches the plan.</p>
+        }
+        else
+        {
+            <div class="diff-counts">
+                <div class="missing"><strong>@cmp.Missing.Count</strong><span>to take</span></div>
+                <div class="extra"><strong>@cmp.Extra.Count</strong><span>to refund</span></div>
+                <div><strong>@cmp.Shared.Count</strong><span>done</span></div>
+            </div>
+        }
+
+        <label class="check">
+            <input type="checkbox" checked="@ShowOnTree" @onchange="e => ShowOnTreeChanged.InvokeAsync(e.Value is true)" />
+            Show differences on the tree
+        </label>
+
+        @if (cmp.Missing.Count > 0)
+        {
+            <details open>
+                <summary>Next steps (@cmp.Missing.Count)</summary>
+                <ol class="node-list">
+                    @foreach (var s in cmp.Missing)
+                    {
+                        <li><button @onclick="() => OnLocate.InvokeAsync(s)">@NodeLabel(s)</button></li>
+                    }
+                </ol>
+            </details>
+        }
+        @if (cmp.Extra.Count > 0)
+        {
+            <details>
+                <summary>To refund (@cmp.Extra.Count)</summary>
+                <ul class="node-list">
+                    @foreach (var s in cmp.Extra)
+                    {
+                        <li><button @onclick="() => OnLocate.InvokeAsync(s)">@NodeLabel(s)</button></li>
+                    }
+                </ul>
+            </details>
+        }
+        @if (cmp.WeaponSetDiffers.Count > 0)
+        {
+            <details>
+                <summary>Different weapon set (@cmp.WeaponSetDiffers.Count)</summary>
+                <ul class="node-list">
+                    @foreach (var s in cmp.WeaponSetDiffers)
+                    {
+                        <li><button @onclick="() => OnLocate.InvokeAsync(s)">@NodeLabel(s)</button></li>
+                    }
+                </ul>
+            </details>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public PassiveTree Tree { get; set; } = null!;
+    [Parameter] public string? Input { get; set; }
+    [Parameter] public EventCallback<string?> InputChanged { get; set; }
+    [Parameter] public CharacterSnapshot? Character { get; set; }
+    [Parameter] public PlanComparison? Comparison { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public int PlanClassIndex { get; set; }
+    [Parameter] public string? PlanAscendancyId { get; set; }
+    [Parameter] public bool ShowOnTree { get; set; }
+    [Parameter] public EventCallback<bool> ShowOnTreeChanged { get; set; }
+    [Parameter] public EventCallback OnCompare { get; set; }
+    [Parameter] public EventCallback OnClear { get; set; }
+    [Parameter] public EventCallback<int> OnLocate { get; set; }
+
+    private string ClassLabel(int classIndex, string? ascendancyId) =>
+        ascendancyId is not null && Tree.Ascendancies.TryGetValue(ascendancyId, out var a)
+            ? $"{a.Name} ({Tree.Classes[classIndex].Name})"
+            : Tree.Classes[classIndex].Name;
+
+    private string NodeLabel(int skill)
+    {
+        var n = Tree[skill];
+        var name = string.IsNullOrEmpty(n.Name) ? n.Id : StatText.Plain(n.Name);
+        return n.IsAscendancy ? $"{name} (ascendancy)" : name;
+    }
+}

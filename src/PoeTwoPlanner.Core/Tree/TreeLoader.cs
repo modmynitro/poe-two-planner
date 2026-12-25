@@ -25,9 +25,10 @@ public static class TreeLoader
                 i,
                 c.Name,
                 c.Ascendancies
+                    .Select((a, slot) => (a, slot: slot + 1))
                     // Ascendancies without a name are placeholders for unreleased content.
-                    .Where(a => !string.IsNullOrEmpty(a.Name))
-                    .Select(a => new Ascendancy(a.Id, a.Name!, i))
+                    .Where(x => !string.IsNullOrEmpty(x.a.Name))
+                    .Select(x => new Ascendancy(x.a.Id, x.a.Name!, i, x.slot))
                     .ToList()))
             .ToList();
 

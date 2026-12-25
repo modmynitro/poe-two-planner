@@ -92,6 +92,8 @@
     --ws1: #6fb6ff;
     --ws2: #d983ff;
     --match: #ff9d2e;
+    --missing: #43d6e6;
+    --extra: #ff4f6d;
     color-scheme: dark;
 }
 
@@ -201,6 +203,45 @@ textarea { min-height: 140px; font-family: ui-monospace, monospace; font-size: 1
 .dot.ws2 { background: var(--ws2); }
 .dot.add { background: var(--add); }
 .dot.rem { background: var(--remove); }
+.dot.missing { background: var(--missing); }
+.dot.extra { background: var(--extra); }
+
+/* ---- Character sync ---- */
+.sync { border-top: 1px solid var(--border); padding-top: 12px; }
+.sync h2 { margin: 0; font-size: 13px; color: var(--gold); text-transform: uppercase; letter-spacing: 0.05em; }
+.sync textarea { min-height: 60px; }
+.sync .row { display: flex; gap: 8px; }
+.sync .row .button { flex: 1; }
+.sync p { margin: 0; font-size: 13px; }
+.sync .warning { color: #e8b04a; }
+.sync .in-sync { color: var(--add); }
+.diff-counts { display: flex; gap: 8px; }
+.diff-counts > div {
+    flex: 1;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+}
+.diff-counts strong { font-size: 18px; }
+.diff-counts span { color: var(--muted); font-size: 12px; }
+.diff-counts .missing strong { color: var(--missing); }
+.diff-counts .extra strong { color: var(--extra); }
+.check { display: flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
+.sync details summary { cursor: pointer; color: var(--text); font-size: 13px; }
+.node-list { margin: 4px 0 0; padding-left: 22px; max-height: 220px; overflow-y: auto; font-size: 13px; }
+.node-list button {
+    background: none;
+    border: none;
+    color: var(--text);
+    padding: 1px 0;
+    font: inherit;
+    cursor: pointer;
+    text-align: left;
+}
+.node-list button:hover { color: var(--gold); text-decoration: underline; }
 
 .tree-area { position: relative; overflow: hidden; }
 
@@ -255,6 +296,16 @@ svg.tree.dragging { cursor: grabbing; }
 .ring.ws1 { stroke: var(--ws1); }
 .ring.ws2 { stroke: var(--ws2); }
 .ring.match { stroke: var(--match); stroke-width: 26; }
+.ring.missing { stroke: var(--missing); stroke-width: 20; stroke-dasharray: 34 20; }
+.ring.extra { stroke: var(--extra); stroke-width: 24; }
+.step {
+    fill: #fff;
+    font: 700 90px system-ui, sans-serif;
+    text-anchor: middle;
+    paint-order: stroke;
+    stroke: #000;
+    stroke-width: 18;
+}
 
 .preview { pointer-events: none; }
 .preview path { fill: none; stroke-width: 34; opacity: 0.85; }

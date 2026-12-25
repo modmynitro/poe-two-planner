@@ -9,6 +9,9 @@ Build Planner format (`*.build`, JSON). That is the format Mobalytics' "Build Pl
 - Edit the tree. Click a node to allocate the shortest path to it. Click an allocated node to remove it and everything that depends on it. Hovering shows what a click would change.
 - Export a `.build` file again. Skills, inventory hints, notes and unknown fields are kept unchanged.
   Put the file in `Documents/My Games/Path of Exile 2/BuildPlanner` to use it in game.
+- Character sync: paste your character's passive tree link (or character JSON from the PoE API) to compare it with
+  the plan. The planner shows what is left to take, in order, what to refund, and nodes in a different weapon set,
+  both in a list and on the tree.
 - Nodes are drawn with the in-game icons and frames: dimmed when unallocated, bright when allocated.
 - Search nodes by name or stat. The current build is kept in the browser between visits.
 
@@ -28,4 +31,8 @@ dotnet test
 [grindinggear/poe2-skilltree-export](https://github.com/grindinggear/poe2-skilltree-export).
 To update it, run `tools/update-tree.sh [tag-or-branch]`.
 
-Format reference: https://www.pathofexile.com/developer/docs/game (Build Planner section).
+Format references: https://www.pathofexile.com/developer/docs/game (Build Planner section) and
+https://www.pathofexile.com/developer/docs/reference ("Passive Skill Tree URLs", version 7, and the Character type).
+
+Logging in with a PoE account to fetch the character directly is not built yet. It needs an OAuth app registered
+with GGG; the `CharacterJsonReader` already reads the API's character format, so the login only has to fetch it.

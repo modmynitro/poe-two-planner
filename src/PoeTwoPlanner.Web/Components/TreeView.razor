@@ -44,7 +44,7 @@
     private MarkupString _allocatedNodes;
     private MarkupString _marks;
     private (int, string?) _staticKey = (-1, null);
-    private (Allocation?, int, string?, object?) _dynamicKey;
+    private (Allocation?, int, string?, object?, object?) _dynamicKey;
 
     [Parameter, EditorRequired] public PassiveTree Tree { get; set; } = null!;
 
@@ -53,6 +53,9 @@
     [Parameter, EditorRequired] public Allocation Allocation { get; set; } = null!;
     [Parameter] public IReadOnlyDictionary<int, int> WeaponSets { get; set; } = new Dictionary<int, int>();
     [Parameter] public string? Search { get; set; }
+
+    /// <summary>Differences to the synced character, drawn as rings; null hides them.</summary>
+    [Parameter] public PlanComparison? Diff { get; set; }
 
     /// <summary>Nodes to highlight as the result of clicking the hovered node.</summary>
     [Parameter] public IReadOnlyList<int> Preview { get; set; } = [];
@@ -83,13 +86,13 @@
             _hits = new MarkupString(_markup.Hits(Allocation));
         }
 
-        var dynamicKey = (Allocation, Allocation.Version, Search, (object?)WeaponSets);
+        var dynamicKey = (Allocation, Allocation.Version, Search, (object?)WeaponSets, (object?)Diff);
         if (dynamicKey != _dynamicKey)
         {
             _dynamicKey = dynamicKey;
             _allocatedEdges = new MarkupString(_markup.AllocatedEdges(Allocation));
             _allocatedNodes = new MarkupString(_markup.AllocatedNodes(Allocation));
-            _marks = new MarkupString(_markup.Marks(Allocation, WeaponSets, Search));
+            _marks = new MarkupString(_markup.Marks(Allocation, WeaponSets, Search, Diff));
         }
     }
 
