@@ -21,6 +21,11 @@ dotnet run --project src/PoeTwoPlanner.Web
 dotnet test
 ```
 
+## Hosting
+Every push to `main` runs the tests and publishes the app to GitHub Pages
+(`.github/workflows/pages.yml`), at `https://<owner>.github.io/<repository>/`. Pages has to be turned on once:
+Settings → Pages → Source: "GitHub Actions". On narrow screens the tree sits above the controls; pinch to zoom.
+
 ## Layout
 - `src/PoeTwoPlanner.Core`: tree loading, `.build` (de)serialization, allocation rules. No UI.
 - `src/PoeTwoPlanner.Web`: Blazor WASM app. The tree is drawn as SVG; pan and zoom live in `wwwroot/js/treeView.js`.

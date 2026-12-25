@@ -257,6 +257,22 @@ textarea { min-height: 140px; font-family: ui-monospace, monospace; font-size: 1
 }
 .zoom-controls button:hover { border-color: var(--gold); }
 
+/* ---- Phones and narrow windows: tree on top, controls scroll below it ---- */
+@media (max-width: 760px) {
+    .planner {
+        grid-template-columns: 1fr;
+        grid-template-rows: 62vh auto;
+        grid-template-rows: 62dvh auto;
+        height: auto;
+        min-height: 100dvh;
+    }
+    .tree-area { grid-row: 1; border-bottom: 1px solid var(--border); }
+    .sidebar { grid-row: 2; border-right: none; overflow-y: visible; }
+    .zoom-controls { top: 8px; right: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .zoom-controls button { padding: 6px 10px; }
+    .node-list { max-height: none; }
+}
+
 /* ---- Tree SVG ---- */
 svg.tree {
     width: 100%;

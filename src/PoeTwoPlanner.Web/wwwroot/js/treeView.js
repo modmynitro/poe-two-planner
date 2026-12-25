@@ -11,7 +11,8 @@ export function init(svg, dotnet, bounds) {
         w: bounds.maxX - bounds.minX + 1000,
         h: bounds.maxY - bounds.minY + 1000,
     };
-    const state = { svg, dotnet, full, vb: { ...full }, drag: null, hovered: null, suppressClick: false };
+    const state = { svg, dotnet, full, vb: { ...full }, drag: null, hovered: null, suppressClick: false,
+                    pointers: new Map(), pinch: null };
     apply(state);
 
     svg.addEventListener("wheel", e => {
@@ -22,11 +23,32 @@ export function init(svg, dotnet, bounds) {
 
     svg.addEventListener("pointerdown", e => {
         if (e.button !== 0) return;
+        state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (state.pointers.size === 2) {
+            // Second finger down: switch from panning to pinch zoom, and don't treat it as a tap.
+            state.drag = null;
+            state.suppressClick = true;
+            state.pinch = pinchOf(state.pointers);
+            for (const id of state.pointers.keys()) svg.setPointerCapture(id);
+            return;
+        }
+        if (state.pointers.size > 2) return;
         state.suppressClick = false;
         state.drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, vb: { ...state.vb }, moved: false };
     });
 
     svg.addEventListener("pointermove", e => {
+        if (state.pointers.has(e.pointerId)) state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (state.pinch && state.pointers.size === 2) {
+            const now = pinchOf(state.pointers), before = state.pinch;
+            zoomAt(state, now.x, now.y, before.dist / Math.max(now.dist, 1));
+            const scale = state.vb.w / svg.clientWidth;
+            state.vb.x -= (now.x - before.x) * scale;
+            state.vb.y -= (now.y - before.y) * scale;
+            apply(state);
+            state.pinch = now;
+            return;
+        }
         const d = state.drag;
         if (d && d.id === e.pointerId) {
             const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
@@ -56,6 +78,9 @@ export function init(svg, dotnet, bounds) {
     });
 
     const endDrag = e => {
+        state.pointers.delete(e.pointerId);
+        if (state.pointers.size < 2) state.pinch = null;
+        if (svg.hasPointerCapture(e.pointerId)) svg.releasePointerCapture(e.pointerId);
         const d = state.drag;
         if (!d || d.id !== e.pointerId) return;
         state.drag = null;
@@ -98,6 +123,11 @@ export function init(svg, dotnet, bounds) {
 function nodeAt(target) {
     const el = target.closest ? target.closest("[data-s]") : null;
     return el ? Number(el.getAttribute("data-s")) : null;
+}
+
+function pinchOf(pointers) {
+    const [a, b] = [...pointers.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, dist: Math.hypot(a.x - b.x, a.y - b.y) };
 }
 
 function zoomAt(state, clientX, clientY, factor) {
