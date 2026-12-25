@@ -28,7 +28,26 @@ jobs:
           global-json-file: global.json
 
       - name: Test
-        run: dotnet test PoeTwoPlanner.slnx -c Release
+        run: >-
+          dotnet test PoeTwoPlanner.slnx -c Release
+          --settings coverage.runsettings --collect "XPlat Code Coverage" --results-directory coverage-results
+
+      # Runs after failing tests too, so their coverage can still be looked at.
+      - name: Coverage report
+        if: ${{ !cancelled() }}
+        run: |
+          dotnet tool restore
+          dotnet reportgenerator -reports:'coverage-results/*/coverage.cobertura.xml' -targetdir:coverage \
+            -reporttypes:'Html;MarkdownSummaryGithub;Badges' -title:'PoE2 planner'
+          echo "Full report: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/coverage/ (after the deploy), or the coverage-report artifact." >> "$GITHUB_STEP_SUMMARY"
+          cat coverage/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage
 
       - name: Publish
         run: dotnet publish src/PoeTwoPlanner.Web -c Release -o publish
@@ -42,6 +61,8 @@ jobs:
           # Unknown paths load the app, which shows its own not-found page.
           cp index.html 404.html
           touch .nojekyll
+          # The coverage report and badge are served from /coverage/.
+          cp -r ../../coverage coverage
 
       - uses: actions/upload-pages-artifact@v3
         with:

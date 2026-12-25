@@ -1,4 +1,7 @@
 # poe-two-planner
+[![Line coverage](https://modmynitro.github.io/poe-two-planner/coverage/badge_linecoverage.svg)](https://modmynitro.github.io/poe-two-planner/coverage/)
+[![Branch coverage](https://modmynitro.github.io/poe-two-planner/coverage/badge_branchcoverage.svg)](https://modmynitro.github.io/poe-two-planner/coverage/)
+
 Simple POE2 skill planner with sync.
 
 A Blazor WebAssembly passive tree planner for Path of Exile 2. It reads and writes the game's own
@@ -20,6 +23,18 @@ Build Planner format (`*.build`, JSON). That is the format Mobalytics' "Build Pl
 dotnet run --project src/PoeTwoPlanner.Web
 dotnet test
 ```
+
+## Code coverage
+Every push to `main` measures coverage. The summary is shown on the workflow run's page, and the full report is
+published at <https://modmynitro.github.io/poe-two-planner/coverage/> (also kept as the run's `coverage-report`
+artifact). To make the same report locally:
+```sh
+dotnet test PoeTwoPlanner.slnx --settings coverage.runsettings --collect "XPlat Code Coverage" --results-directory coverage-results
+dotnet tool restore
+dotnet reportgenerator -reports:'coverage-results/*/coverage.cobertura.xml' -targetdir:coverage -reporttypes:Html
+```
+Then open `coverage/index.html`. Generated code is left out. The Razor components have no tests yet, so the web
+project's number is low; the core library is close to fully covered.
 
 ## Hosting
 Every push to `main` runs the tests and publishes the app to GitHub Pages
