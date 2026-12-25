@@ -1,61 +1,106 @@
 using System.Globalization;
 using System.Text;
 using PoeTwoPlanner.Core.Planning;
+using PoeTwoPlanner.Core.Sprites;
 using PoeTwoPlanner.Core.Tree;
 
 namespace PoeTwoPlanner.Web.Services;
 
 /// <summary>
-/// Builds the SVG for the whole tree as one markup string. With ~5k elements this is far cheaper than letting
-/// Blazor diff individual elements, and it only has to happen when the allocation changes.
-/// Output contains only numbers and fixed class names, never data from a .build file.
+/// Builds the tree SVG as markup strings, one per layer. With ~5k nodes this is far cheaper than letting Blazor
+/// diff individual elements. Layers that depend only on class/ascendancy are rebuilt rarely; the layers that
+/// depend on the allocation only contain allocated nodes, so clicking a node stays cheap.
+/// Output contains only numbers, fixed class names and sprite keys from GGG's asset files, never .build data.
 /// </summary>
-public static class SvgMarkup
+public sealed class SvgMarkup(PassiveTree tree, NodeArt? art)
 {
-    public static bool IsVisible(PassiveNode node, Allocation allocation) =>
-        !node.IsDetached && (!node.IsAscendancy || node.AscendancyId == allocation.AscendancyId);
+    private readonly Dictionary<string, string> _symbolIds = SymbolIds(art);
 
-    public static string Edges(PassiveTree tree, Allocation allocation)
+    public PassiveTree Tree { get; } = tree;
+    public NodeArt? Art { get; } = art;
+
+    public static bool IsVisible(PassiveNode node, Allocation allocation) =>
+        !node.IsDetached
+        && (!node.IsAscendancy || node.AscendancyId == allocation.AscendancyId)
+        && (node.RequiredAscendancyId is null || node.RequiredAscendancyId == allocation.AscendancyId);
+
+    /// <summary>&lt;symbol&gt; definitions for every sprite, referenced by the node layers with &lt;use&gt;.</summary>
+    public string Defs()
     {
-        var sb = new StringBuilder(tree.Edges.Count * 64);
-        foreach (var allocatedPass in new[] { false, true })
+        if (Art is null) return "";
+        var sb = new StringBuilder(200_000);
+        foreach (var sheet in Sheets(Art))
         {
-            foreach (var e in tree.Edges)
+            var href = TreeService.AssetBase + sheet.Image;
+            foreach (var (key, r) in sheet.Frames)
             {
-                var (a, b) = (tree[e.From], tree[e.To]);
-                if (!IsVisible(a, allocation) || !IsVisible(b, allocation)) continue;
-                var allocated = allocation.IsAllocated(a.Skill) && allocation.IsAllocated(b.Skill);
-                if (allocated != allocatedPass) continue;
-                sb.Append("<path class=\"e").Append(allocated ? " a" : "").Append(a.IsAscendancy ? " asc" : "")
-                    .Append("\" d=\"").Append(PathData(tree, e)).Append("\"/>");
+                var id = _symbolIds[key];
+                sb.Append("<symbol id=\"").Append(id).Append("\" viewBox=\"")
+                    .Append(r.X).Append(' ').Append(r.Y).Append(' ').Append(r.W).Append(' ').Append(r.H)
+                    .Append("\"><image href=\"").Append(href).Append("\" width=\"").Append(sheet.Width)
+                    .Append("\" height=\"").Append(sheet.Height).Append("\"/></symbol>");
             }
         }
         return sb.ToString();
     }
 
-    public static string Nodes(PassiveTree tree, Allocation allocation, IReadOnlyDictionary<int, int> weaponSets, string? search)
+    /// <summary>Every visible edge, unallocated style.</summary>
+    public string StaticEdges(Allocation allocation) => Edges(allocation, allocatedOnly: false);
+
+    /// <summary>Edges between two allocated nodes, drawn over the static ones.</summary>
+    public string AllocatedEdges(Allocation allocation) => Edges(allocation, allocatedOnly: true);
+
+    /// <summary>Every visible node in its unallocated look.</summary>
+    public string StaticNodes(Allocation allocation)
     {
-        var sb = new StringBuilder(tree.Nodes.Count * 96);
-        var query = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
-        foreach (var n in tree.Nodes)
+        var sb = new StringBuilder(Tree.Nodes.Count * 160);
+        foreach (var n in Tree.Nodes)
+            if (IsVisible(n, allocation)) AppendNode(sb, n, allocated: false, selectable: allocation.IsSelectable(n.Skill));
+        return sb.ToString();
+    }
+
+    /// <summary>Allocated nodes in their allocated look, drawn over the static layer.</summary>
+    public string AllocatedNodes(Allocation allocation)
+    {
+        var sb = new StringBuilder(allocation.Allocated.Count * 200);
+        foreach (var s in allocation.Order)
+            if (IsVisible(Tree[s], allocation)) AppendNode(sb, Tree[s], allocated: true, selectable: true);
+        return sb.ToString();
+    }
+
+    /// <summary>Invisible circles on top of everything: the click/hover targets.</summary>
+    public string Hits(Allocation allocation)
+    {
+        var sb = new StringBuilder(Tree.Nodes.Count * 80);
+        foreach (var n in Tree.Nodes)
         {
             if (!IsVisible(n, allocation)) continue;
-            sb.Append("<circle data-s=\"").Append(n.Skill).Append("\" class=\"n ").Append(KindClass(n));
-            if (n.IsAttribute) sb.Append(" attr");
-            if (allocation.IsAllocated(n.Skill)) sb.Append(" a");
-            if (weaponSets.TryGetValue(n.Skill, out var ws)) sb.Append(" ws").Append(ws);
-            if (!allocation.IsSelectable(n.Skill)) sb.Append(" off");
-            if (query is not null && Matches(n, query)) sb.Append(" match");
-            sb.Append("\" cx=\"").Append(F(n.X)).Append("\" cy=\"").Append(F(n.Y))
-                .Append("\" r=\"").Append(F(Radius(n))).Append("\"/>");
+            sb.Append("<circle data-s=\"").Append(n.Skill).Append('"');
+            if (!allocation.IsSelectable(n.Skill)) sb.Append(" class=\"off\"");
+            sb.Append(" cx=\"").Append(F(n.X)).Append("\" cy=\"").Append(F(n.Y))
+                .Append("\" r=\"").Append(F(HitRadius(n))).Append("\"/>");
         }
         return sb.ToString();
     }
 
-    /// <summary>SVG path data for an edge: an orbit arc when the data gives a centre, else a straight line.</summary>
-    public static string PathData(PassiveTree tree, PassiveEdge e)
+    /// <summary>Rings for weapon-set nodes and search matches.</summary>
+    public string Marks(Allocation allocation, IReadOnlyDictionary<int, int> weaponSets, string? search)
     {
-        var (a, b) = (tree[e.From], tree[e.To]);
+        var sb = new StringBuilder();
+        foreach (var (skill, ws) in weaponSets)
+            if (allocation.IsAllocated(skill) && IsVisible(Tree[skill], allocation)) AppendRing(sb, Tree[skill], "ws" + ws);
+
+        var query = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        if (query is not null)
+            foreach (var n in Tree.Nodes)
+                if (IsVisible(n, allocation) && Matches(n, query)) AppendRing(sb, n, "match");
+        return sb.ToString();
+    }
+
+    /// <summary>SVG path data for an edge: an orbit arc when the data gives a centre, else a straight line.</summary>
+    public string PathData(PassiveEdge e)
+    {
+        var (a, b) = (Tree[e.From], Tree[e.To]);
         if (e.Arc is not { } c)
             return $"M{F(a.X)} {F(a.Y)}L{F(b.X)} {F(b.Y)}";
 
@@ -66,7 +111,76 @@ public static class SvgMarkup
         return $"M{F(a.X)} {F(a.Y)}A{F(r)} {F(r)} 0 0 {sweep} {F(b.X)} {F(b.Y)}";
     }
 
-    public static double Radius(PassiveNode n) => n.Kind switch
+    /// <summary>Radius of the node's visible art, used for hit targets and highlights.</summary>
+    public double HitRadius(PassiveNode n) =>
+        Art?.Frame(n, false) is { } frame ? Math.Max(frame.Width, frame.Height) / 2 * 0.85 : Radius(n);
+
+    public static bool Matches(PassiveNode n, string query) =>
+        n.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || n.Stats.Any(s => s.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+    public static string F(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
+
+    private static IEnumerable<SpriteSheet> Sheets(NodeArt art) => [art.ActiveIcons, art.InactiveIcons, art.Frames];
+
+    private static Dictionary<string, string> SymbolIds(NodeArt? art)
+    {
+        var ids = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (art is null) return ids;
+        foreach (var sheet in Sheets(art))
+            foreach (var key in sheet.Frames.Keys)
+                ids.TryAdd(key, "s" + ids.Count);
+        return ids;
+    }
+
+    private string Edges(Allocation allocation, bool allocatedOnly)
+    {
+        var sb = new StringBuilder(allocatedOnly ? 4096 : Tree.Edges.Count * 64);
+        foreach (var e in Tree.Edges)
+        {
+            var (a, b) = (Tree[e.From], Tree[e.To]);
+            if (!IsVisible(a, allocation) || !IsVisible(b, allocation)) continue;
+            var allocated = allocation.IsAllocated(a.Skill) && allocation.IsAllocated(b.Skill);
+            if (allocatedOnly && !allocated) continue;
+            sb.Append("<path class=\"e").Append(allocatedOnly ? " a" : "").Append(a.IsAscendancy ? " asc" : "")
+                .Append("\" d=\"").Append(PathData(e)).Append("\"/>");
+        }
+        return sb.ToString();
+    }
+
+    private void AppendNode(StringBuilder sb, PassiveNode n, bool allocated, bool selectable)
+    {
+        var icon = Art?.Icon(n, allocated);
+        var frame = Art?.Frame(n, allocated);
+        if (icon is null && frame is null)
+        {
+            // No art for this node (class start, mastery, or sprites unavailable): draw a shape.
+            sb.Append("<circle class=\"n ").Append(KindClass(n));
+            if (n.IsAttribute) sb.Append(" attr");
+            if (allocated) sb.Append(" a");
+            if (!selectable) sb.Append(" off");
+            sb.Append("\" cx=\"").Append(F(n.X)).Append("\" cy=\"").Append(F(n.Y))
+                .Append("\" r=\"").Append(F(Radius(n))).Append("\"/>");
+            return;
+        }
+
+        if (icon is { } i) AppendUse(sb, i, n);
+        if (frame is { } f) AppendUse(sb, f, n);
+    }
+
+    private void AppendUse(StringBuilder sb, ArtPiece piece, PassiveNode n)
+    {
+        if (!_symbolIds.TryGetValue(piece.Key, out var id)) return;
+        sb.Append("<use href=\"#").Append(id).Append("\" x=\"").Append(F(n.X - piece.Width / 2))
+            .Append("\" y=\"").Append(F(n.Y - piece.Height / 2)).Append("\" width=\"").Append(F(piece.Width))
+            .Append("\" height=\"").Append(F(piece.Height)).Append("\"/>");
+    }
+
+    private void AppendRing(StringBuilder sb, PassiveNode n, string cls) =>
+        sb.Append("<circle class=\"ring ").Append(cls).Append("\" cx=\"").Append(F(n.X)).Append("\" cy=\"")
+            .Append(F(n.Y)).Append("\" r=\"").Append(F(HitRadius(n) + 12)).Append("\"/>");
+
+    private static double Radius(PassiveNode n) => n.Kind switch
     {
         NodeKind.ClassStart => 100,
         NodeKind.Keystone => 115,
@@ -76,10 +190,6 @@ public static class SvgMarkup
         NodeKind.Mastery => 75,
         _ => 50,
     };
-
-    public static bool Matches(PassiveNode n, string query) =>
-        n.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-        || n.Stats.Any(s => s.Contains(query, StringComparison.OrdinalIgnoreCase));
 
     private static string KindClass(PassiveNode n) => n.Kind switch
     {
@@ -91,6 +201,4 @@ public static class SvgMarkup
         NodeKind.AscendancyStart => "ascstart",
         _ => "small",
     };
-
-    public static string F(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
 }

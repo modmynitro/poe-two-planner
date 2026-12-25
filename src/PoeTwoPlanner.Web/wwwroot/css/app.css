@@ -232,8 +232,8 @@ svg.tree.dragging { cursor: grabbing; }
 .edges path.asc { stroke: #3c4a52; }
 .edges path.a { stroke: var(--alloc-edge); stroke-width: 26; }
 
-.nodes circle { fill: #1d1b18; stroke: #57513f; stroke-width: 10; cursor: pointer; }
-.nodes circle:hover { stroke: #fff; }
+.nodes { pointer-events: none; }
+.nodes circle { fill: #1d1b18; stroke: #57513f; stroke-width: 10; }
 .nodes .notable { fill: #2a2418; stroke: #8a7647; stroke-width: 14; }
 .nodes .keystone { fill: #3b2a2a; stroke: #c07a5a; stroke-width: 18; }
 .nodes .jewel { fill: #1e2a33; stroke: #5d8ba8; stroke-width: 14; }
@@ -241,11 +241,20 @@ svg.tree.dragging { cursor: grabbing; }
 .nodes .start { fill: #251f14; stroke: var(--gold); stroke-width: 22; }
 .nodes .ascstart { fill: #1c2328; stroke: #8fb0c4; stroke-width: 16; }
 .nodes .attr { fill: #262626; }
-.nodes .off { opacity: 0.35; cursor: default; }
+.nodes .off { opacity: 0.35; }
 .nodes .a { fill: var(--alloc); stroke: #fff4cf; }
-.nodes .a.ws1 { fill: var(--ws1); stroke: #d9ecff; }
-.nodes .a.ws2 { fill: var(--ws2); stroke: #f3dcff; }
-.nodes .match { stroke: var(--match); stroke-width: 36; }
+
+/* Invisible hit targets above the art; they carry data-s for treeView.js. */
+.hits circle { fill: transparent; stroke: none; cursor: pointer; }
+.hits circle:hover { stroke: #fff; stroke-width: 8; stroke-opacity: 0.8; }
+.hits circle.off { cursor: default; }
+.hits circle.off:hover { stroke: none; }
+
+.marks { pointer-events: none; }
+.ring { fill: none; stroke-width: 18; }
+.ring.ws1 { stroke: var(--ws1); }
+.ring.ws2 { stroke: var(--ws2); }
+.ring.match { stroke: var(--match); stroke-width: 26; }
 
 .preview { pointer-events: none; }
 .preview path { fill: none; stroke-width: 34; opacity: 0.85; }

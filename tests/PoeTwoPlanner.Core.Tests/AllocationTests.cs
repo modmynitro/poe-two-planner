@@ -103,4 +103,59 @@ public sealed class AllocationTests(TreeFixture f) : IClassFixture<TreeFixture>
             .Where(s => a.PathTo(s).Count > 0).SelectMany(a.PathTo);
         Assert.DoesNotContain(full, s => f.Tree[s].IsClassStart);
     }
+
+    [Fact]
+    public void Masteries_are_decoration_not_paths()
+    {
+        var a = new Allocation(f.Tree, Warrior);
+        var masteries = f.Tree.Nodes.Where(n => n.Kind == NodeKind.Mastery).ToList();
+
+        Assert.NotEmpty(masteries);
+        Assert.All(masteries, m =>
+        {
+            Assert.Empty(m.Neighbors);
+            Assert.False(a.IsSelectable(m.Skill));
+            Assert.Empty(a.PathTo(m.Skill));
+        });
+    }
+
+    [Fact]
+    public void Oracle_nodes_need_the_ascendancy_and_their_unlocking_node()
+    {
+        var druid = f.Tree.Ascendancies["Druid1"].ClassIndex;
+        var oracleNode = f.Tree.Nodes.First(n => n.RequiredAscendancyId == "Druid1" && n.UnlockedBy.Count > 0 && n.Kind != NodeKind.Mastery);
+        var unlock = oracleNode.UnlockedBy[0];
+
+        Assert.False(new Allocation(f.Tree, druid, "Druid2").IsSelectable(oracleNode.Skill));
+
+        var a = new Allocation(f.Tree, druid, "Druid1");
+        Assert.True(a.IsSelectable(oracleNode.Skill));
+        Assert.Empty(a.PathTo(oracleNode.Skill)); // locked until the Oracle node is taken
+
+        a.Toggle(unlock);
+        Assert.True(a.IsAllocated(unlock));
+        var path = a.PathTo(oracleNode.Skill);
+        Assert.NotEmpty(path);
+        a.Toggle(oracleNode.Skill);
+
+        // Removing the unlocking node drops the Oracle node with it.
+        var removed = a.Toggle(unlock);
+        Assert.Contains(oracleNode.Skill, removed);
+        Assert.False(a.IsAllocated(oracleNode.Skill));
+    }
+
+    [Fact]
+    public void Switching_away_from_oracle_drops_oracle_only_nodes()
+    {
+        var druid = f.Tree.Ascendancies["Druid1"].ClassIndex;
+        var oracleNode = f.Tree.Nodes.First(n => n.RequiredAscendancyId == "Druid1" && n.UnlockedBy.Count > 0 && n.Kind != NodeKind.Mastery);
+        var a = new Allocation(f.Tree, druid, "Druid1");
+        a.Toggle(oracleNode.UnlockedBy[0]);
+        a.Toggle(oracleNode.Skill);
+        Assert.True(a.IsAllocated(oracleNode.Skill));
+
+        a.SetAscendancy("Druid2");
+        Assert.False(a.IsAllocated(oracleNode.Skill));
+        Assert.Empty(a.Disconnected());
+    }
 }

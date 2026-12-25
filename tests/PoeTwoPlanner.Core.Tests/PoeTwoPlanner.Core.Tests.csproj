@@ -26,6 +26,7 @@
     <None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
     <!-- The tests run against the real tree shipped with the web app. -->
     <None Include="..\..\src\PoeTwoPlanner.Web\wwwroot\data\tree.json" Link="Fixtures\tree.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\PoeTwoPlanner.Web\wwwroot\data\assets\*.json" Link="Fixtures\assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

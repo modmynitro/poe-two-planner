@@ -50,6 +50,13 @@ internal sealed class RawNode
     public List<string>? Out { get; set; }
     public List<string>? In { get; set; }
     public List<RawConnection>? Connections { get; set; }
+    public RawUnlockConstraint? UnlockConstraint { get; set; }
+}
+
+internal sealed class RawUnlockConstraint
+{
+    public string? Ascendancy { get; set; }
+    public List<int>? Nodes { get; set; }
 }
 
 internal sealed class RawConnection

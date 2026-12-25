@@ -1,23 +1,29 @@
 @using PoeTwoPlanner.Core.Planning
+@using PoeTwoPlanner.Core.Sprites
 @using PoeTwoPlanner.Core.Tree
 @using PoeTwoPlanner.Web.Services
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 
 <svg @ref="_svg" class="tree" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
-    <g class="edges">@_edges</g>
-    <g class="nodes">@_nodes</g>
+    <defs>@_defs</defs>
+    <g class="edges">@_staticEdges</g>
+    <g class="edges">@_allocatedEdges</g>
+    <g class="nodes">@_staticNodes</g>
+    <g class="nodes">@_allocatedNodes</g>
+    <g class="marks">@_marks</g>
+    <g class="hits">@_hits</g>
     @if (Preview.Count > 0)
     {
         <g class="preview @(PreviewRemoves ? "rem" : "add")">
             @foreach (var e in PreviewEdges())
             {
-                <path d="@SvgMarkup.PathData(Tree, e)" />
+                <path d="@_markup!.PathData(e)" />
             }
             @foreach (var s in Preview)
             {
                 var n = Tree[s];
-                <circle cx="@SvgMarkup.F(n.X)" cy="@SvgMarkup.F(n.Y)" r="@SvgMarkup.F(SvgMarkup.Radius(n) + 25)" />
+                <circle cx="@SvgMarkup.F(n.X)" cy="@SvgMarkup.F(n.Y)" r="@SvgMarkup.F(_markup!.HitRadius(n) + 20)" />
             }
         </g>
     }
@@ -29,11 +35,21 @@
     private IJSObjectReference? _view;
     private DotNetObjectReference<TreeView>? _self;
 
-    private MarkupString _edges;
-    private MarkupString _nodes;
-    private (Allocation?, int, string?, object?) _renderedKey;
+    private SvgMarkup? _markup;
+    private MarkupString _defs;
+    private MarkupString _staticEdges;
+    private MarkupString _staticNodes;
+    private MarkupString _hits;
+    private MarkupString _allocatedEdges;
+    private MarkupString _allocatedNodes;
+    private MarkupString _marks;
+    private (int, string?) _staticKey = (-1, null);
+    private (Allocation?, int, string?, object?) _dynamicKey;
 
     [Parameter, EditorRequired] public PassiveTree Tree { get; set; } = null!;
+
+    /// <summary>In-game icon and frame sprites; null draws plain shapes.</summary>
+    [Parameter] public NodeArt? Art { get; set; }
     [Parameter, EditorRequired] public Allocation Allocation { get; set; } = null!;
     [Parameter] public IReadOnlyDictionary<int, int> WeaponSets { get; set; } = new Dictionary<int, int>();
     [Parameter] public string? Search { get; set; }
@@ -49,11 +65,32 @@
 
     protected override void OnParametersSet()
     {
-        var key = (Allocation, Allocation.Version, Search, (object?)WeaponSets);
-        if (key == _renderedKey) return;
-        _renderedKey = key;
-        _edges = new MarkupString(SvgMarkup.Edges(Tree, Allocation));
-        _nodes = new MarkupString(SvgMarkup.Nodes(Tree, Allocation, WeaponSets, Search));
+        if (_markup is null || _markup.Tree != Tree || _markup.Art != Art)
+        {
+            _markup = new SvgMarkup(Tree, Art);
+            _defs = new MarkupString(_markup.Defs());
+            _staticKey = (-1, null);
+            _dynamicKey = default;
+        }
+
+        // Everything a node looks like when unallocated depends only on class and ascendancy.
+        var staticKey = (Allocation.ClassIndex, Allocation.AscendancyId);
+        if (staticKey != _staticKey)
+        {
+            _staticKey = staticKey;
+            _staticEdges = new MarkupString(_markup.StaticEdges(Allocation));
+            _staticNodes = new MarkupString(_markup.StaticNodes(Allocation));
+            _hits = new MarkupString(_markup.Hits(Allocation));
+        }
+
+        var dynamicKey = (Allocation, Allocation.Version, Search, (object?)WeaponSets);
+        if (dynamicKey != _dynamicKey)
+        {
+            _dynamicKey = dynamicKey;
+            _allocatedEdges = new MarkupString(_markup.AllocatedEdges(Allocation));
+            _allocatedNodes = new MarkupString(_markup.AllocatedNodes(Allocation));
+            _marks = new MarkupString(_markup.Marks(Allocation, WeaponSets, Search));
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

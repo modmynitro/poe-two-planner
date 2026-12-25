@@ -41,11 +41,14 @@ public static class TreeLoader
                 Skill = skill,
                 Id = r.Id,
                 Name = r.Name ?? "",
+                Icon = r.Icon ?? "",
                 Stats = r.Stats ?? [],
                 X = r.X.Value,
                 Y = r.Y.Value,
                 Kind = KindOf(r),
                 AscendancyId = r.AscendancyId,
+                RequiredAscendancyId = r.UnlockConstraint?.Ascendancy,
+                UnlockedBy = r.UnlockConstraint?.Nodes ?? [],
                 ClassStartIndices = r.ClassStartIndex ?? [],
                 IsFree = r.IsFree,
                 IsAttribute = r.IsGenericAttribute,
@@ -55,7 +58,7 @@ public static class TreeLoader
         }
 
         // Undirected edges from out/in, deduplicated. Edges from a class start to an ascendancy start exist in the
-        // data but are neither drawn nor walkable: the ascendancy is its own graph.
+        // data but are neither drawn nor walkable: the ascendancy is its own graph. Mastery links are dropped too.
         var neighbors = nodes.Keys.ToDictionary(k => k, _ => new SortedSet<int>());
         var edges = new List<PassiveEdge>();
         var seen = new HashSet<(int, int)>();
@@ -66,6 +69,8 @@ public static class TreeLoader
             {
                 if (!int.TryParse(toKey, out var to) || !nodes.TryGetValue(to, out var b)) continue;
                 if (a.AscendancyId != b.AscendancyId) continue;
+                // Masteries carry no stats in PoE2: the links only tie the group-centre art to its notables.
+                if (a.Kind == NodeKind.Mastery || b.Kind == NodeKind.Mastery) continue;
                 var pair = from < to ? (from, to) : (to, from);
                 if (!seen.Add(pair)) continue;
                 neighbors[from].Add(to);

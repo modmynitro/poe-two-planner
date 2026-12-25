@@ -124,7 +124,7 @@ else
         </aside>
 
         <main class="tree-area">
-            <TreeView @ref="_view" Tree="_tree" Allocation="_allocation" WeaponSets="_weaponSets" Search="@_search"
+            <TreeView @ref="_view" Tree="_tree" Art="_art" Allocation="_allocation" WeaponSets="_weaponSets" Search="@_search"
                       Preview="_preview" PreviewRemoves="_previewRemoves"
                       OnNodeClicked="OnNodeClicked" OnNodeHovered="OnNodeHovered" />
             <div class="zoom-controls">
@@ -141,7 +141,7 @@ else
             {
                 <NodeTooltip Node="node" Hover="h" Entry="EntryFor(node)" WeaponSet="WeaponSetFor(node)"
                              Allocated="_allocation.IsAllocated(node.Skill)" Selectable="_allocation.IsSelectable(node.Skill)"
-                             Change="_preview.Count" Removes="_previewRemoves" />
+                             Change="_preview.Count" Removes="_previewRemoves" LockedBy="LockedBy(node)" />
             }
         </main>
     </div>
@@ -151,6 +151,7 @@ else
     private const string DraftKey = "poe2planner.draft";
 
     private PassiveTree? _tree;
+    private PoeTwoPlanner.Core.Sprites.NodeArt? _art;
     private Allocation? _allocation;
     private BuildFile? _build;
     private IReadOnlyDictionary<int, int> _weaponSets = new Dictionary<int, int>();
@@ -173,7 +174,9 @@ else
     {
         try
         {
+            var art = TreeService.GetArtAsync();
             _tree = await TreeService.GetAsync();
+            _art = await art;
         }
         catch (Exception ex)
         {
@@ -391,6 +394,11 @@ else
         _tree!.Nodes.Count(n => SvgMarkup.IsVisible(n, _allocation!) && SvgMarkup.Matches(n, _search!.Trim()));
 
     private BuildPassive? EntryFor(PassiveNode node) => _build?.Passives?.FirstOrDefault(p => p.Id == node.Id);
+
+    private IReadOnlyList<string> LockedBy(PassiveNode node) =>
+        node.UnlockedBy.Any(_allocation!.IsAllocated)
+            ? []
+            : node.UnlockedBy.Select(s => _tree!.TryGet(s, out var n) ? StatText.Plain(n.Name) : null).OfType<string>().ToList();
 
     private int? WeaponSetFor(PassiveNode node) => _weaponSets.TryGetValue(node.Skill, out var ws) ? ws : null;
 

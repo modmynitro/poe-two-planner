@@ -9,6 +9,7 @@ Build Planner format (`*.build`, JSON). That is the format Mobalytics' "Build Pl
 - Edit the tree. Click a node to allocate the shortest path to it. Click an allocated node to remove it and everything that depends on it. Hovering shows what a click would change.
 - Export a `.build` file again. Skills, inventory hints, notes and unknown fields are kept unchanged.
   Put the file in `Documents/My Games/Path of Exile 2/BuildPlanner` to use it in game.
+- Nodes are drawn with the in-game icons and frames: dimmed when unallocated, bright when allocated.
 - Search nodes by name or stat. The current build is kept in the browser between visits.
 
 ## Run
@@ -23,7 +24,7 @@ dotnet test
 - `tests/PoeTwoPlanner.Core.Tests`: xUnit tests against the real tree data.
 
 ## Tree data
-`src/PoeTwoPlanner.Web/wwwroot/data/tree.json` is GGG's official export from
+`src/PoeTwoPlanner.Web/wwwroot/data/tree.json` and the sprite sheets in `wwwroot/data/assets/` come from GGG's official export,
 [grindinggear/poe2-skilltree-export](https://github.com/grindinggear/poe2-skilltree-export).
 To update it, run `tools/update-tree.sh [tag-or-branch]`.
 

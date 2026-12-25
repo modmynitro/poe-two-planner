@@ -48,19 +48,25 @@ public sealed class Allocation
         if (ascendancyId is not null && Tree.Ascendancies.TryGetValue(ascendancyId, out var asc) && asc.ClassIndex != ClassIndex)
             throw new ArgumentException($"Ascendancy {ascendancyId} does not belong to {Tree.Classes[ClassIndex].Name}.");
 
-        foreach (var s in _allocated.Where(s => Tree[s].IsAscendancy).ToList()) Remove(s);
+        var disconnectedBefore = Disconnected().ToHashSet();
+        foreach (var s in _allocated.Where(s => Tree[s].IsAscendancy || Tree[s].RequiredAscendancyId is not null).ToList())
+            Remove(s);
 
         AscendancyId = ascendancyId;
         AscendancyStartNode = ascendancyId is null ? null : Tree.AscendancyStart(ascendancyId)?.Skill;
         if (AscendancyStartNode is { } start) Add(start);
+
+        // Drop what only hung on the removed nodes (e.g. paths through Oracle-only nodes).
+        foreach (var s in Disconnected().Where(s => !disconnectedBefore.Contains(s))) Remove(s);
         Version++;
     }
 
     /// <summary>Whether the node can ever be taken by this character.</summary>
     public bool IsSelectable(int skill)
     {
-        if (!Tree.TryGet(skill, out var n)) return false;
+        if (!Tree.TryGet(skill, out var n) || n.Kind == NodeKind.Mastery) return false;
         if (n.IsClassStart) return skill == StartNode;
+        if (n.RequiredAscendancyId is not null && n.RequiredAscendancyId != AscendancyId) return false;
         if (n.IsAscendancy) return n.AscendancyId == AscendancyId;
         return true;
     }
@@ -68,7 +74,7 @@ public sealed class Allocation
     /// <summary>Nodes that would be allocated to reach <paramref name="target"/>, target last. Empty if allocated or unreachable.</summary>
     public IReadOnlyList<int> PathTo(int target)
     {
-        if (_allocated.Contains(target) || !IsSelectable(target)) return [];
+        if (_allocated.Contains(target) || !IsSelectable(target) || !IsUnlocked(target, _allocated)) return [];
         var node = Tree[target];
         if (node.IsDetached) return [target];
 
@@ -88,7 +94,7 @@ public sealed class Allocation
             if (current == target) break;
             foreach (var next in Tree[current].Neighbors)
             {
-                if (previous.ContainsKey(next) || !IsSelectable(next)) continue;
+                if (previous.ContainsKey(next) || !IsSelectable(next) || !IsUnlocked(next, _allocated)) continue;
                 previous[next] = current;
                 queue.Enqueue(next);
             }
@@ -148,13 +154,31 @@ public sealed class Allocation
         Version++;
     }
 
+    /// <summary>Whether a node's unlock requirement (another node that must be taken first) is met.</summary>
+    private bool IsUnlocked(int skill, IReadOnlySet<int> taken) =>
+        Tree[skill].UnlockedBy is not { Count: > 0 } required || required.Any(taken.Contains);
+
     private HashSet<int> ConnectedToRoots(int? without)
+    {
+        // Nodes whose unlocking node is lost are cut off too, which can cut off more; repeat until stable.
+        var excluded = new HashSet<int>();
+        if (without is { } w) excluded.Add(w);
+        while (true)
+        {
+            var reached = Reach(excluded);
+            var locked = reached.Where(s => !IsUnlocked(s, reached)).ToList();
+            if (locked.Count == 0) return reached;
+            excluded.UnionWith(locked);
+        }
+    }
+
+    private HashSet<int> Reach(HashSet<int> excluded)
     {
         var reached = new HashSet<int>();
         var queue = new Queue<int>();
         foreach (var s in _allocated)
         {
-            if (s == StartNode || s == AscendancyStartNode || (Tree[s].IsDetached && s != without))
+            if (s == StartNode || s == AscendancyStartNode || (Tree[s].IsDetached && !excluded.Contains(s)))
             {
                 reached.Add(s);
                 queue.Enqueue(s);
@@ -165,7 +189,7 @@ public sealed class Allocation
         {
             foreach (var next in Tree[queue.Dequeue()].Neighbors)
             {
-                if (next == without || !_allocated.Contains(next) || !reached.Add(next)) continue;
+                if (excluded.Contains(next) || !_allocated.Contains(next) || !reached.Add(next)) continue;
                 queue.Enqueue(next);
             }
         }

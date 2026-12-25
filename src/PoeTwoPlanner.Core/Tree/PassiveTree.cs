@@ -20,11 +20,21 @@ public sealed class PassiveNode
     public required string Id { get; init; }
 
     public required string Name { get; init; }
+
+    /// <summary>Icon art path, e.g. "Art/2DArt/SkillIcons/passives/damage.png"; empty if none.</summary>
+    public string Icon { get; init; } = "";
+
     public required IReadOnlyList<string> Stats { get; init; }
     public required double X { get; init; }
     public required double Y { get; init; }
     public required NodeKind Kind { get; init; }
     public string? AscendancyId { get; init; }
+
+    /// <summary>Node that only exists with this ascendancy (e.g. Oracle's main-tree nodes).</summary>
+    public string? RequiredAscendancyId { get; init; }
+
+    /// <summary>The node can only be allocated while one of these nodes is allocated.</summary>
+    public IReadOnlyList<int> UnlockedBy { get; init; } = [];
 
     /// <summary>Class indices (into <see cref="PassiveTree.Classes"/>) that start at this node.</summary>
     public IReadOnlyList<int> ClassStartIndices { get; init; } = [];

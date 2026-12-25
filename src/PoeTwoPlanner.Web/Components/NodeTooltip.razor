@@ -39,6 +39,9 @@
     [Parameter] public int Change { get; set; }
     [Parameter] public bool Removes { get; set; }
 
+    /// <summary>Names of the nodes that unlock this one, when none of them is allocated.</summary>
+    [Parameter] public IReadOnlyList<string> LockedBy { get; set; } = [];
+
     private string KindClass => Node.Kind.ToString().ToLowerInvariant();
 
     private string KindLabel => Node.Kind switch
@@ -55,6 +58,7 @@
         : Node.Kind is NodeKind.ClassStart or NodeKind.AscendancyStart && Allocated ? "Always allocated"
         : Removes ? $"Click to remove {Change} point{(Change == 1 ? "" : "s")}"
         : Change > 0 ? $"Click to allocate {Change} point{(Change == 1 ? "" : "s")}"
+        : LockedBy.Count > 0 ? $"Requires {string.Join(" or ", LockedBy)}"
         : "Not reachable";
 
     private static string LevelText(System.Text.Json.JsonElement e) => e.ValueKind switch
