@@ -33,8 +33,8 @@ dotnet test PoeTwoPlanner.slnx --settings coverage.runsettings --collect "XPlat 
 dotnet tool restore
 dotnet reportgenerator -reports:'coverage-results/*/coverage.cobertura.xml' -targetdir:coverage -reporttypes:Html
 ```
-Then open `coverage/index.html`. Generated code is left out. The Razor components have no tests yet, so the web
-project's number is low; the core library is close to fully covered.
+Then open `coverage/index.html`. Generated code is left out. The Razor components are tested with
+[bUnit](https://bunit.dev), with the page's JavaScript mocked; the pan/zoom script itself is checked in a browser.
 
 ## Hosting
 Every push to `main` runs the tests and publishes the app to GitHub Pages
