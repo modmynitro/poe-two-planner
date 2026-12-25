@@ -2,8 +2,14 @@
 @using PoeTwoPlanner.Core.Tree
 @using PoeTwoPlanner.Web.Services
 
-<div class="tooltip @KindClass" style="left:@Px(Hover.ClientX + 18);top:@Px(Hover.ClientY + 18)">
-    <div class="tooltip-title">@(string.IsNullOrEmpty(Node.Name) ? Node.Id : StatText.Plain(Node.Name))</div>
+<div class="tooltip @KindClass @(Docked ? "sheet" : "")" style="@Position">
+    <div class="tooltip-title">
+        @(string.IsNullOrEmpty(Node.Name) ? Node.Id : StatText.Plain(Node.Name))
+        @if (Docked)
+        {
+            <button class="sheet-close" @onclick="() => OnClose.InvokeAsync()" aria-label="Close">✕</button>
+        }
+    </div>
     <div class="tooltip-kind">@KindLabel</div>
     @if (Node.Stats.Count > 0)
     {
@@ -26,12 +32,25 @@
     {
         <div class="tooltip-meta">Levels @LevelText(lvl)</div>
     }
-    <div class="tooltip-action">@ActionText</div>
+    @if (Docked && CanAct)
+    {
+        <button class="button primary sheet-action" @onclick="() => OnAction.InvokeAsync()">@ButtonText</button>
+    }
+    else
+    {
+        <div class="tooltip-action">@ActionText</div>
+    }
 </div>
 
 @code {
     [Parameter, EditorRequired] public PassiveNode Node { get; set; } = null!;
-    [Parameter, EditorRequired] public TreeView.NodeHover Hover { get; set; } = null!;
+    /// <summary>Mouse position for a floating tooltip; ignored when docked.</summary>
+    [Parameter] public TreeView.NodeHover? Hover { get; set; }
+
+    /// <summary>Shown as a sheet at the bottom of the tree with an action button (touch screens).</summary>
+    [Parameter] public bool Docked { get; set; }
+    [Parameter] public EventCallback OnAction { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public BuildPassive? Entry { get; set; }
     [Parameter] public int? WeaponSet { get; set; }
     [Parameter] public bool Allocated { get; set; }
@@ -43,6 +62,12 @@
     [Parameter] public IReadOnlyList<string> LockedBy { get; set; } = [];
 
     private string KindClass => Node.Kind.ToString().ToLowerInvariant();
+
+    private string? Position => Docked || Hover is null ? null : $"left:{Px(Hover.ClientX + 18)};top:{Px(Hover.ClientY + 18)}";
+
+    private bool CanAct => Selectable && Change > 0;
+
+    private string ButtonText => $"{(Removes ? "Remove" : "Take")} {Change} point{(Change == 1 ? "" : "s")}";
 
     private string KindLabel => Node.Kind switch
     {
@@ -56,10 +81,12 @@
     private string ActionText =>
         !Selectable ? "Not available for this class/ascendancy"
         : Node.Kind is NodeKind.ClassStart or NodeKind.AscendancyStart && Allocated ? "Always allocated"
-        : Removes ? $"Click to remove {Change} point{(Change == 1 ? "" : "s")}"
-        : Change > 0 ? $"Click to allocate {Change} point{(Change == 1 ? "" : "s")}"
+        : Removes ? $"{Verb} to remove {Change} point{(Change == 1 ? "" : "s")}"
+        : Change > 0 ? $"{Verb} to allocate {Change} point{(Change == 1 ? "" : "s")}"
         : LockedBy.Count > 0 ? $"Requires {string.Join(" or ", LockedBy)}"
         : "Not reachable";
+
+    private string Verb => Docked ? "Tap again" : "Click";
 
     private static string LevelText(System.Text.Json.JsonElement e) => e.ValueKind switch
     {

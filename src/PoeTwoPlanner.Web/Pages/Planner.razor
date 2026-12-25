@@ -21,9 +21,12 @@ else if (_tree is null || _allocation is null)
 }
 else
 {
-    <div class="planner">
+    <div class="planner @(_panelOpen ? "panel-open" : "")">
         <aside class="sidebar">
-            <h1>PoE2 Planner</h1>
+            <div class="sidebar-head">
+                <h1>PoE2 Planner</h1>
+                <button class="button close-panel" @onclick="() => _panelOpen = false">Show tree</button>
+            </div>
 
             <section>
                 <label class="field">
@@ -93,7 +96,7 @@ else
             <CharacterSyncPanel Tree="_tree" @bind-Input="_characterInput" Character="_character" Comparison="Comparison"
                                 Error="@_characterError" PlanClassIndex="_allocation.ClassIndex" PlanAscendancyId="@_allocation.AscendancyId"
                                 @bind-ShowOnTree="_showDiff" OnCompare="CompareCharacterAsync" OnClear="ClearCharacterAsync"
-                                OnLocate="skill => _view!.FocusAsync(skill, 5000)" />
+                                OnLocate="LocateAsync" />
 
             <section>
                 <label class="field">
@@ -132,12 +135,14 @@ else
                 }
             </section>
             <p class="hint">Drag to pan, scroll to zoom. Click a node to take the shortest path to it; click an allocated node to remove it and what depends on it.</p>
+            <p class="hint">On touch screens: pinch to zoom, tap a node to see it and what it would change, then tap it again or use the button.</p>
         </aside>
 
         <main class="tree-area">
             <TreeView @ref="_view" Tree="_tree" Art="_art" Allocation="_allocation" WeaponSets="_weaponSets" Search="@_search"
                       Diff="@(_showDiff ? Comparison : null)" Preview="_preview" PreviewRemoves="_previewRemoves"
-                      OnNodeClicked="OnNodeClicked" OnNodeHovered="OnNodeHovered" />
+                      OnNodeClicked="OnNodeClicked" OnNodeHovered="OnNodeHovered"
+                      OnNodeTapped="OnNodeTapped" Selected="_selected" />
             <div class="zoom-controls">
                 <button @onclick="() => _view!.ZoomAsync(0.7)" title="Zoom in">+</button>
                 <button @onclick="() => _view!.ZoomAsync(1 / 0.7)" title="Zoom out">−</button>
@@ -148,7 +153,20 @@ else
                     <button @onclick="FocusAscendancyAsync" title="Go to ascendancy">Ascendancy</button>
                 }
             </div>
-            @if (_hover is { } h && _tree.TryGet(h.Skill, out var node))
+            <div class="mobile-bar">
+                <button class="button primary" @onclick="() => _panelOpen = true">☰ Build</button>
+                <span class="points-chip" title="Passive points · ascendancy points">
+                    @_allocation.MainPoints @(_allocation.MainPoints == 1 ? "pt" : "pts")@(_allocation.AscendancyId is null ? "" : $" · {_allocation.AscendancyPoints} asc")
+                </span>
+            </div>
+            @if (_selected is { } sel && _tree.TryGet(sel, out var selectedNode))
+            {
+                <NodeTooltip Node="selectedNode" Docked="true" Entry="EntryFor(selectedNode)" WeaponSet="WeaponSetFor(selectedNode)"
+                             Allocated="_allocation.IsAllocated(sel)" Selectable="_allocation.IsSelectable(sel)"
+                             Change="_preview.Count" Removes="_previewRemoves" LockedBy="LockedBy(selectedNode)"
+                             OnAction="() => ApplySelectedAsync()" OnClose="() => Select(null)" />
+            }
+            else if (_hover is { } h && _tree.TryGet(h.Skill, out var node))
             {
                 <NodeTooltip Node="node" Hover="h" Entry="EntryFor(node)" WeaponSet="WeaponSetFor(node)"
                              Allocated="_allocation.IsAllocated(node.Skill)" Selectable="_allocation.IsSelectable(node.Skill)"
@@ -178,6 +196,8 @@ else
 
     private TreeView? _view;
     private TreeView.NodeHover? _hover;
+    private int? _selected;
+    private bool _panelOpen;
     private IReadOnlyList<int> _preview = [];
     private bool _previewRemoves;
     private IJSObjectReference? _module;
@@ -238,6 +258,8 @@ else
                 // A broken draft is not worth bothering the user about; start fresh.
             }
         }
+
+        await StartViewAsync();
 
         _characterInput = await _module.InvokeAsync<string?>("loadDraft", CharacterKey);
         if (!string.IsNullOrWhiteSpace(_characterInput))
@@ -308,6 +330,41 @@ else
         await SaveDraftAsync();
     }
 
+    /// <summary>A phone screen shows the whole tree too small to use, so start at the class instead.</summary>
+    private async Task StartViewAsync()
+    {
+        if (_view is null || !await _module!.InvokeAsync<bool>("isNarrow")) return;
+        await _view.Ready;
+        await _view.FocusAsync(_allocation!.StartNode, 2500);
+    }
+
+    private async Task LocateAsync(int skill)
+    {
+        _panelOpen = false;
+        Select(skill);
+        await _view!.FocusAsync(skill, 5000);
+    }
+
+    private async Task OnNodeTapped(int? skill)
+    {
+        if (skill is { } s && s == _selected) await ApplySelectedAsync();
+        else Select(skill);
+    }
+
+    private void Select(int? skill)
+    {
+        _selected = skill;
+        UpdatePreview();
+    }
+
+    private async Task ApplySelectedAsync()
+    {
+        if (_selected is not { } s) return;
+        _selected = null;
+        await OnNodeClicked(s);
+        UpdatePreview();
+    }
+
     private async Task OnNodeClicked(int skill)
     {
         if (_allocation!.Toggle(skill).Count == 0) return;
@@ -325,17 +382,20 @@ else
 
     private void UpdatePreview()
     {
-        if (_hover is null || _allocation is null)
+        // A tapped selection wins over the mouse hover.
+        if ((_selected ?? _hover?.Skill) is not { } skill || _allocation is null)
         {
-            ClearPreview();
+            _preview = [];
+            _previewRemoves = false;
             return;
         }
-        _previewRemoves = _allocation.IsAllocated(_hover.Skill);
-        _preview = _previewRemoves ? _allocation.RemovalFor(_hover.Skill) : _allocation.PathTo(_hover.Skill);
+        _previewRemoves = _allocation.IsAllocated(skill);
+        _preview = _previewRemoves ? _allocation.RemovalFor(skill) : _allocation.PathTo(skill);
     }
 
     private void ClearPreview()
     {
+        _selected = null;
         _preview = [];
         _previewRemoves = false;
     }

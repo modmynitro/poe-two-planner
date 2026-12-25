@@ -257,20 +257,89 @@ textarea { min-height: 140px; font-family: ui-monospace, monospace; font-size: 1
 }
 .zoom-controls button:hover { border-color: var(--gold); }
 
-/* ---- Phones and narrow windows: tree on top, controls scroll below it ---- */
+/* ---- Touch selection ---- */
+.selected { fill: none; stroke: #fff; stroke-width: 14; stroke-dasharray: 40 24; pointer-events: none; }
+
+.tooltip.sheet {
+    position: absolute;
+    left: 50%;
+    right: auto;
+    top: auto;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    width: min(440px, calc(100% - 16px));
+    max-width: none;
+    max-height: 45%;
+    overflow-y: auto;
+    pointer-events: auto;
+    z-index: 15;
+    padding: 12px 14px;
+}
+.sheet .tooltip-title { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+.sheet-close {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 18px;
+    line-height: 1;
+    padding: 4px 6px;
+    margin: -4px -6px 0 0;
+    cursor: pointer;
+}
+.sheet-action { width: 100%; margin-top: 10px; padding: 10px; font-size: 15px; }
+
+/* Only on phones: the panel toggle and the points chip on top of the tree. */
+.mobile-bar, .close-panel { display: none; }
+.sidebar-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+/* Fingers need bigger targets than mouse pointers; a transparent stroke widens the hit area. */
+@media (pointer: coarse) {
+    .hits circle, .hits circle:hover { stroke: transparent; stroke-width: 60; }
+}
+
+/* ---- Phones and narrow windows: full-screen tree, controls in a panel that slides up ---- */
 @media (max-width: 760px) {
-    .planner {
-        grid-template-columns: 1fr;
-        grid-template-rows: 62vh auto;
-        grid-template-rows: 62dvh auto;
-        height: auto;
-        min-height: 100dvh;
+    .planner { display: block; height: 100vh; height: 100dvh; }
+    .tree-area { height: 100%; }
+    .sidebar {
+        position: fixed;
+        inset: 0;
+        z-index: 30;
+        border-right: none;
+        padding-bottom: calc(24px + env(safe-area-inset-bottom));
+        transform: translateY(100%);
+        visibility: hidden;
+        transition: transform 0.25s ease, visibility 0s linear 0.25s;
     }
-    .tree-area { grid-row: 1; border-bottom: 1px solid var(--border); }
-    .sidebar { grid-row: 2; border-right: none; overflow-y: visible; }
-    .zoom-controls { top: 8px; right: 8px; flex-wrap: wrap; justify-content: flex-end; }
-    .zoom-controls button { padding: 6px 10px; }
+    .panel-open .sidebar { transform: none; visibility: visible; transition: transform 0.25s ease; }
+    .close-panel { display: block; }
+
+    .mobile-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        position: absolute;
+        left: calc(10px + env(safe-area-inset-left));
+        bottom: calc(12px + env(safe-area-inset-bottom));
+        z-index: 10;
+    }
+    .mobile-bar .button { padding: 10px 14px; font-size: 15px; }
+    .points-chip {
+        background: rgba(20, 18, 14, 0.85);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 6px 12px;
+        font-size: 13px;
+        color: var(--gold);
+    }
+
+    .zoom-controls { top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); flex-wrap: wrap; justify-content: flex-end; }
+    .zoom-controls button { padding: 8px 12px; }
     .node-list { max-height: none; }
+    .node-list button { padding: 6px 0; }
+
+    /* iOS zooms into inputs with text smaller than 16px. */
+    input, select, textarea { font-size: 16px; }
 }
 
 /* ---- Tree SVG ---- */

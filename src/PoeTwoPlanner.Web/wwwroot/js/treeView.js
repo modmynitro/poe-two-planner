@@ -12,7 +12,7 @@ export function init(svg, dotnet, bounds) {
         h: bounds.maxY - bounds.minY + 1000,
     };
     const state = { svg, dotnet, full, vb: { ...full }, drag: null, hovered: null, suppressClick: false,
-                    pointers: new Map(), pinch: null };
+                    pointers: new Map(), pinch: null, lastPointerType: "mouse" };
     apply(state);
 
     svg.addEventListener("wheel", e => {
@@ -23,6 +23,7 @@ export function init(svg, dotnet, bounds) {
 
     svg.addEventListener("pointerdown", e => {
         if (e.button !== 0) return;
+        state.lastPointerType = e.pointerType;
         state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (state.pointers.size === 2) {
             // Second finger down: switch from panning to pinch zoom, and don't treat it as a tap.
@@ -69,6 +70,8 @@ export function init(svg, dotnet, bounds) {
                 return;
             }
         }
+        // Hover tooltips are for mice; on touch screens a tap selects the node instead.
+        if (e.pointerType !== "mouse") return;
         const skill = nodeAt(e.target);
         if (skill !== state.hovered) {
             state.hovered = skill;
@@ -96,7 +99,12 @@ export function init(svg, dotnet, bounds) {
     svg.addEventListener("click", e => {
         if (state.suppressClick) { state.suppressClick = false; return; }
         const skill = nodeAt(e.target);
-        if (skill !== null) dotnet.invokeMethodAsync("OnNodeClick", skill);
+        if (state.lastPointerType === "mouse") {
+            if (skill !== null) dotnet.invokeMethodAsync("OnNodeClick", skill);
+        } else {
+            // Touch and pen: select first (a tap on empty space clears the selection), confirm with a second tap.
+            dotnet.invokeMethodAsync("OnNodeTap", skill);
+        }
     });
 
     svg.addEventListener("pointerleave", () => {
@@ -150,6 +158,11 @@ function apply(state) {
     vb.y = cy - vb.h / 2;
     svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
     svg.style.setProperty("--zoom", (vb.w / svg.clientWidth).toFixed(2));
+}
+
+/** True when the phone layout is active (keep in sync with the media query in app.css). */
+export function isNarrow() {
+    return window.matchMedia("(max-width: 760px)").matches;
 }
 
 export function download(fileName, text) {

@@ -27,6 +27,11 @@
             }
         </g>
     }
+    @if (Selected is { } sel && Tree.TryGet(sel, out var selected))
+    {
+        <circle class="selected" cx="@SvgMarkup.F(selected.X)" cy="@SvgMarkup.F(selected.Y)"
+                r="@SvgMarkup.F(_markup!.HitRadius(selected) + 40)" />
+    }
 </svg>
 
 @code {
@@ -63,6 +68,17 @@
 
     [Parameter] public EventCallback<int> OnNodeClicked { get; set; }
     [Parameter] public EventCallback<NodeHover?> OnNodeHovered { get; set; }
+
+    /// <summary>A touch tap: the node tapped, or null for empty space.</summary>
+    [Parameter] public EventCallback<int?> OnNodeTapped { get; set; }
+
+    /// <summary>The node selected by a tap, drawn with a ring.</summary>
+    [Parameter] public int? Selected { get; set; }
+
+    private readonly TaskCompletionSource _ready = new();
+
+    /// <summary>Completes once pan/zoom is set up, so callers can move the view right after loading.</summary>
+    public Task Ready => _ready.Task;
 
     public sealed record NodeHover(int Skill, double ClientX, double ClientY);
 
@@ -103,6 +119,7 @@
         _self = DotNetObjectReference.Create(this);
         var (minX, minY, maxX, maxY) = Tree.Bounds;
         _view = await _module.InvokeAsync<IJSObjectReference>("init", _svg, _self, new { minX, minY, maxX, maxY });
+        _ready.TrySetResult();
     }
 
     public async Task FitAsync()
@@ -130,6 +147,8 @@
     [JSInvokable] public Task OnNodeHover(int skill, double x, double y) => OnNodeHovered.InvokeAsync(new NodeHover(skill, x, y));
 
     [JSInvokable] public Task OnNodeLeave() => OnNodeHovered.InvokeAsync(null);
+
+    [JSInvokable] public Task OnNodeTap(int? skill) => OnNodeTapped.InvokeAsync(skill);
 
     /// <summary>Edges that would change state: between preview nodes, or from a preview node to an allocated one.</summary>
     private IEnumerable<PassiveEdge> PreviewEdges()
