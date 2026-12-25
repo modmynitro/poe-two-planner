@@ -58,3 +58,41 @@ public sealed class NodeArtTests(TreeFixture f) : IClassFixture<TreeFixture>
         Assert.True(missing < drawable.Count / 100, $"{missing} of {drawable.Count} nodes have no icon");
     }
 }
+
+public sealed class NodeArtFallbackTests(TreeFixture f) : IClassFixture<TreeFixture>
+{
+    private static SpriteSheet Sheet(string name) => SpriteSheet.Parse(Fixtures.Read(Path.Combine("assets", name)));
+
+    private static readonly SpriteSheet Empty =
+        SpriteSheet.Parse("""{"frames": {}, "meta": {"image": "x.webp", "scale": "0.5", "size": {"w": 1, "h": 1}}}""");
+
+    [Fact]
+    public void Jewel_sockets_get_a_jewel_frame_and_no_icon()
+    {
+        var art = new NodeArt(Sheet("skills.json"), Sheet("skills-disabled.json"), Sheet("frame.json"));
+        var jewel = f.Tree.Nodes.First(n => n.Kind == NodeKind.JewelSocket && !n.IsDetached);
+
+        Assert.Null(art.Icon(jewel, true));
+        Assert.Equal("frame:JewelFrameAllocated", art.Frame(jewel, true)!.Value.Key);
+    }
+
+    [Fact]
+    public void Multiple_choice_ascendancy_nodes_get_the_multichoice_frame()
+    {
+        var art = new NodeArt(Sheet("skills.json"), Sheet("skills-disabled.json"), Sheet("frame.json"));
+        var choice = f.Tree.Nodes.First(n => n is { IsAscendancy: true, IsMultipleChoice: true });
+
+        Assert.Equal("frame:AscendancyFrameMultichoiceUnallocated", art.Frame(choice, false)!.Value.Key);
+        Assert.Equal("frame:AscendancyStartNode", art.Frame(f.Tree[f.Skill("AscendancyWarrior1Start")], false)!.Value.Key);
+    }
+
+    [Fact]
+    public void Missing_sprites_give_no_art()
+    {
+        var art = new NodeArt(Empty, Empty, Empty);
+        var notable = f.Tree.Nodes.First(n => n.Kind == NodeKind.Notable);
+
+        Assert.Null(art.Icon(notable, true));
+        Assert.Null(art.Frame(notable, true));
+    }
+}
