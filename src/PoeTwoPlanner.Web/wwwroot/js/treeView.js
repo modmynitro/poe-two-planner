@@ -39,6 +39,8 @@ export function init(svg, dotnet, bounds) {
     });
 
     svg.addEventListener("pointermove", e => {
+        // A mouse released outside the tree before the drag took capture never sent us its pointerup.
+        if (e.pointerType === "mouse" && e.buttons === 0 && state.pointers.has(e.pointerId)) endDrag(e);
         if (state.pointers.has(e.pointerId)) state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (state.pinch && state.pointers.size === 2) {
             const now = pinchOf(state.pointers), before = state.pinch;
@@ -80,7 +82,7 @@ export function init(svg, dotnet, bounds) {
         }
     });
 
-    const endDrag = e => {
+    function endDrag(e) {
         state.pointers.delete(e.pointerId);
         if (state.pointers.size < 2) state.pinch = null;
         if (svg.hasPointerCapture(e.pointerId)) svg.releasePointerCapture(e.pointerId);
@@ -92,9 +94,10 @@ export function init(svg, dotnet, bounds) {
             state.suppressClick = true;
             if (svg.hasPointerCapture(e.pointerId)) svg.releasePointerCapture(e.pointerId);
         }
-    };
-    svg.addEventListener("pointerup", endDrag);
-    svg.addEventListener("pointercancel", endDrag);
+    }
+    // On the window, so a press that started on the tree also ends when released over the sidebar or tooltip.
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
 
     svg.addEventListener("click", e => {
         if (state.suppressClick) { state.suppressClick = false; return; }

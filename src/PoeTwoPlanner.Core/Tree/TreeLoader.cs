@@ -20,18 +20,6 @@ public static class TreeLoader
 
     private static PassiveTree Build(RawTree raw)
     {
-        var classes = raw.Classes
-            .Select((c, i) => new PassiveClass(
-                i,
-                c.Name,
-                c.Ascendancies
-                    .Select((a, slot) => (a, slot: slot + 1))
-                    // Ascendancies without a name are placeholders for unreleased content.
-                    .Where(x => !string.IsNullOrEmpty(x.a.Name))
-                    .Select(x => new Ascendancy(x.a.Id, x.a.Name!, i, x.slot))
-                    .ToList()))
-            .ToList();
-
         // Keep only real, positioned nodes. Nodes without a string id are placeholders, "root" is virtual.
         var nodes = new Dictionary<int, PassiveNode>();
         foreach (var (key, r) in raw.Nodes)
@@ -82,7 +70,26 @@ public static class TreeLoader
 
         foreach (var (skill, n) in nodes) n.Neighbors = neighbors[skill].ToArray();
 
-        return new PassiveTree(classes, nodes, edges, (raw.MinX, raw.MinY, raw.MaxX, raw.MaxY));
+        // An ascendancy is plannable only if the data has its start node; others (e.g. Abyssal Lich, which has no
+        // passives of its own in this export) are kept aside so builds and characters still resolve to their class.
+        var ascendancyStarts = nodes.Values.Where(n => n.Kind == NodeKind.AscendancyStart)
+            .Select(n => n.AscendancyId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var unplannable = new List<Ascendancy>();
+        var classes = raw.Classes
+            .Select((c, i) =>
+            {
+                var named = c.Ascendancies
+                    .Select((a, slot) => (a, slot: slot + 1))
+                    // Ascendancies without a name are placeholders for unreleased content.
+                    .Where(x => !string.IsNullOrEmpty(x.a.Name))
+                    .Select(x => new Ascendancy(x.a.Id, x.a.Name!, i, x.slot))
+                    .ToList();
+                unplannable.AddRange(named.Where(a => !ascendancyStarts.Contains(a.Id)));
+                return new PassiveClass(i, c.Name, named.Where(a => ascendancyStarts.Contains(a.Id)).ToList());
+            })
+            .ToList();
+
+        return new PassiveTree(classes, nodes, edges, (raw.MinX, raw.MinY, raw.MaxX, raw.MaxY), unplannable);
     }
 
     private static ArcCenter? FindArc(RawTree raw, int a, int b)

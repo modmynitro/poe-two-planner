@@ -201,6 +201,7 @@ else
     private IReadOnlyList<int> _preview = [];
     private bool _previewRemoves;
     private IJSObjectReference? _module;
+    private bool _initStarted;
 
     private string? _characterInput;
     private CharacterSnapshot? _character;
@@ -243,10 +244,19 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_module is not null || _tree is null) return;
-        _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/treeView.js");
-        var draft = await _module.InvokeAsync<string?>("loadDraft", DraftKey);
-        if (!string.IsNullOrWhiteSpace(draft))
+        // Renders during the awaits below (hover, node events) must not start a second restore.
+        if (_initStarted || _tree is null) return;
+        _initStarted = true;
+        var before = (_allocation, _allocation!.Version, _build);
+        var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/treeView.js");
+        var draft = await module.InvokeAsync<string?>("loadDraft", DraftKey);
+        _module = module;
+        if ((_allocation, _allocation.Version, _build) != before)
+        {
+            // The user changed the plan while the page was loading: keep that rather than the old draft.
+            await SaveDraftAsync();
+        }
+        else if (!string.IsNullOrWhiteSpace(draft))
         {
             try
             {
@@ -261,9 +271,10 @@ else
 
         await StartViewAsync();
 
-        _characterInput = await _module.InvokeAsync<string?>("loadDraft", CharacterKey);
-        if (!string.IsNullOrWhiteSpace(_characterInput))
+        var character = await _module.InvokeAsync<string?>("loadDraft", CharacterKey);
+        if (_characterInput is null && _character is null && !string.IsNullOrWhiteSpace(character))
         {
+            _characterInput = character;
             ReadCharacter();
             StateHasChanged();
         }
@@ -307,25 +318,29 @@ else
     private async Task OnClassChanged(ChangeEventArgs e)
     {
         if (!int.TryParse(e.Value?.ToString(), out var index) || index == _allocation!.ClassIndex) return;
-        if (_allocation.MainPoints + _allocation.AscendancyPoints > 0
-            && !await JS.InvokeAsync<bool>("confirm", "Changing class resets the tree. Continue?"))
+        if (_allocation.AscendancyPoints > 0
+            && !await JS.InvokeAsync<bool>("confirm", "Changing class drops the ascendancy passives. Continue?"))
         {
             // Recreate the select so it shows the current class again.
             _classSelectKey++;
             return;
         }
 
-        // Keep a start node shared by both classes (e.g. Witch/Sorceress) from losing the tree.
-        var keep = _tree!.ClassStart(index).Skill == _allocation.StartNode ? _allocation.Order.ToList() : [];
-        NewAllocation(index);
-        _allocation.AllocateUnchecked(keep);
+        // Keep the passives; they are flagged if they no longer connect to the start.
+        _allocation = BuildMapper.ChangeClass(_allocation, index);
+        ClearPreview();
+        _messages = [];
+        var disconnected = _allocation.Disconnected().Count;
+        if (disconnected > 0)
+            _messages.Add(($"{disconnected} allocated passive(s) are not connected to the {_tree!.Classes[index].Name} start.", false));
         await SaveDraftAsync();
     }
 
     private async Task OnAscendancyChanged(ChangeEventArgs e)
     {
         var id = e.Value?.ToString();
-        _allocation!.SetAscendancy(string.IsNullOrEmpty(id) ? null : id);
+        // Also brings back the build's passives for this ascendancy, e.g. after the class was guessed on import.
+        BuildMapper.SetAscendancy(_allocation!, _build, string.IsNullOrEmpty(id) ? null : id);
         ClearPreview();
         await SaveDraftAsync();
     }
@@ -449,8 +464,10 @@ else
         ClearPreview();
 
         _messages = [];
-        if (build.Ascendancy is { } a && !_tree!.Ascendancies.ContainsKey(a))
-            _messages.Add(($"Unknown ascendancy \"{a}\"; the class was guessed from the passives.", false));
+        if (build.Ascendancy is { } v && _tree!.UnplannableAscendancies.TryGetValue(v, out var variant))
+            _messages.Add(($"This tree has no passives for {variant.Name}; it is planned as {_tree.Classes[variant.ClassIndex].Name} without an ascendancy and \"{v}\" is kept on export.", false));
+        else if (build.Ascendancy is { } a && !_tree!.Ascendancies.ContainsKey(a))
+            _messages.Add(($"Unknown ascendancy \"{a}\"; the class was guessed from the passives and \"{a}\" is kept on export.", false));
         else if (result.ClassGuessed && (build.Passives?.Count ?? 0) > 0)
             _messages.Add(("The build names no ascendancy; the class was guessed from the passives. Pick the right one above if needed.", false));
         if (result.UnknownIds.Count > 0)

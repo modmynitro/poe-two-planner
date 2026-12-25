@@ -68,6 +68,9 @@ public static class CharacterJsonReader
         if (string.IsNullOrWhiteSpace(className)) throw new CharacterImportException("The character has no class.");
         var asc = tree.Ascendancies.Values.FirstOrDefault(a => string.Equals(a.Name, className, StringComparison.OrdinalIgnoreCase));
         if (asc is not null) return (asc.ClassIndex, asc.Id);
+        // An ascendancy this tree cannot plan still names the class; compare without the ascendancy.
+        var variant = tree.UnplannableAscendancies.Values.FirstOrDefault(a => string.Equals(a.Name, className, StringComparison.OrdinalIgnoreCase));
+        if (variant is not null) return (variant.ClassIndex, null);
         var cls = tree.Classes.FirstOrDefault(x => string.Equals(x.Name, className, StringComparison.OrdinalIgnoreCase));
         if (cls is not null) return (cls.Index, null);
         throw new CharacterImportException($"Unknown class \"{className}\".");

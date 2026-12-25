@@ -78,7 +78,8 @@ public sealed class PassiveTree
         IReadOnlyList<PassiveClass> classes,
         Dictionary<int, PassiveNode> nodes,
         IReadOnlyList<PassiveEdge> edges,
-        (double MinX, double MinY, double MaxX, double MaxY) bounds)
+        (double MinX, double MinY, double MaxX, double MaxY) bounds,
+        IEnumerable<Ascendancy>? unplannable = null)
     {
         Classes = classes;
         _bySkill = nodes;
@@ -92,10 +93,17 @@ public sealed class PassiveTree
         }
         Bounds = bounds;
         Ascendancies = classes.SelectMany(c => c.Ascendancies).ToDictionary(a => a.Id, StringComparer.Ordinal);
+        UnplannableAscendancies = (unplannable ?? []).ToDictionary(a => a.Id, StringComparer.Ordinal);
     }
 
     public IReadOnlyList<PassiveClass> Classes { get; }
     public IReadOnlyDictionary<string, Ascendancy> Ascendancies { get; }
+
+    /// <summary>
+    /// Ascendancies the game names but whose passives are not in this tree data (e.g. Abyssal Lich). They are not
+    /// offered for planning, but still tell which class a build or character belongs to.
+    /// </summary>
+    public IReadOnlyDictionary<string, Ascendancy> UnplannableAscendancies { get; }
     public IReadOnlyCollection<PassiveNode> Nodes => _bySkill.Values;
     public IReadOnlyList<PassiveEdge> Edges { get; }
     public (double MinX, double MinY, double MaxX, double MaxY) Bounds { get; }

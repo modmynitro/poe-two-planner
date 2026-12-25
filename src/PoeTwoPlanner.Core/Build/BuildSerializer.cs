@@ -25,6 +25,12 @@ public static class BuildSerializer
             throw new BuildFormatException($"Not a valid .build file: {ex.Message}", ex);
         }
         if (build is null) throw new BuildFormatException("Not a valid .build file: it is empty.");
+        if (build.Passives is { } passives)
+        {
+            for (var i = 0; i < passives.Count; i++)
+                if (string.IsNullOrEmpty(passives[i]?.Id))
+                    throw new BuildFormatException($"Not a valid .build file: passive {i + 1} has no id.");
+        }
         return build;
     }
 

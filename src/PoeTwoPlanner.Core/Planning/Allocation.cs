@@ -78,10 +78,11 @@ public sealed class Allocation
         var node = Tree[target];
         if (node.IsDetached) return [target];
 
-        // Multi-source BFS from every allocated node in the same graph.
+        // Multi-source BFS from the allocated nodes in the same graph that connect to the start, so a new path always
+        // reaches the start. Disconnected allocated nodes (from an imported plan) may be passed through for free.
         var previous = new Dictionary<int, int>();
         var queue = new Queue<int>();
-        foreach (var s in _allocated)
+        foreach (var s in ConnectedToRoots(without: null))
         {
             if (Tree[s].IsAscendancy != node.IsAscendancy || Tree[s].IsDetached) continue;
             previous[s] = -1;
@@ -102,7 +103,8 @@ public sealed class Allocation
 
         if (!previous.ContainsKey(target)) return [];
         var path = new List<int>();
-        for (var at = target; at != -1 && !_allocated.Contains(at); at = previous[at]) path.Add(at);
+        for (var at = target; at != -1; at = previous[at])
+            if (!_allocated.Contains(at)) path.Add(at);
         path.Reverse();
         return path;
     }

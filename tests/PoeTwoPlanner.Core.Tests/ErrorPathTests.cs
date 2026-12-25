@@ -68,12 +68,15 @@ public sealed class ErrorPathTests(TreeFixture f) : IClassFixture<TreeFixture>
     public void Passive_given_as_number_is_rejected() =>
         Assert.Throws<BuildFormatException>(() => BuildSerializer.Deserialize("""{"name": "x", "passives": [42]}"""));
 
-    [Fact]
-    public void Null_passive_entries_are_read_as_null()
+    [Theory]
+    [InlineData("""{"name": "x", "passives": [null, "melee17"]}""")]
+    [InlineData("""{"name": "x", "passives": [{"id": null}]}""")]
+    [InlineData("""{"name": "x", "passives": [{"weapon_set": 1}]}""")]
+    [InlineData("""{"name": "x", "passives": [""]}""")]
+    public void Passive_entries_without_an_id_are_rejected(string json)
     {
-        var build = BuildSerializer.Deserialize("""{"name": "x", "passives": [null, "melee17"]}""");
-        Assert.Null(build.Passives![0]);
-        Assert.Equal("melee17", build.Passives[1].Id);
+        var ex = Assert.Throws<BuildFormatException>(() => BuildSerializer.Deserialize(json));
+        Assert.Contains("has no id", ex.Message);
     }
 
     [Fact]
