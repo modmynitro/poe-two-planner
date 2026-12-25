@@ -115,22 +115,27 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-        _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/treeView.js");
-        _self = DotNetObjectReference.Create(this);
-        var (minX, minY, maxX, maxY) = Tree.Bounds;
-        _view = await _module.InvokeAsync<IJSObjectReference>("init", _svg, _self, new { minX, minY, maxX, maxY });
-        _ready.TrySetResult();
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/treeView.js");
+            _self = DotNetObjectReference.Create(this);
+            var (minX, minY, maxX, maxY) = Tree.Bounds;
+            _view = await _module.InvokeAsync<IJSObjectReference>("init", _svg, _self, new { minX, minY, maxX, maxY });
+        }
+        catch (JSException ex)
+        {
+            // The planner page reports the script failing to load; the tree just stays static.
+            Console.Error.WriteLine($"Tree view could not start: {ex.Message}");
+        }
+        finally
+        {
+            _ready.TrySetResult();
+        }
     }
 
-    public async Task FitAsync()
-    {
-        if (_view is not null) await _view.InvokeVoidAsync("fit");
-    }
+    public Task FitAsync() => InvokeViewAsync("fit");
 
-    public async Task ZoomAsync(double factor)
-    {
-        if (_view is not null) await _view.InvokeVoidAsync("zoom", factor);
-    }
+    public Task ZoomAsync(double factor) => InvokeViewAsync("zoom", factor);
 
     public async Task FocusAsync(int skill, double width)
     {
@@ -139,7 +144,21 @@
 
     public async Task FocusAsync(double x, double y, double width)
     {
-        if (_view is not null) await _view.InvokeVoidAsync("focus", x, y, width);
+        await InvokeViewAsync("focus", x, y, width);
+    }
+
+    // Moving the view is cosmetic: if it fails, leave the view where it is rather than break the page.
+    private async Task InvokeViewAsync(string method, params object?[] args)
+    {
+        if (_view is null) return;
+        try
+        {
+            await _view.InvokeVoidAsync(method, args);
+        }
+        catch (JSException ex)
+        {
+            Console.Error.WriteLine($"Tree view {method} failed: {ex.Message}");
+        }
     }
 
     [JSInvokable] public Task OnNodeClick(int skill) => OnNodeClicked.InvokeAsync(skill);

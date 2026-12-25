@@ -202,6 +202,7 @@ else
     private bool _previewRemoves;
     private IJSObjectReference? _module;
     private bool _initStarted;
+    private bool _storageWarned;
 
     private string? _characterInput;
     private CharacterSnapshot? _character;
@@ -248,9 +249,17 @@ else
         if (_initStarted || _tree is null) return;
         _initStarted = true;
         var before = (_allocation, _allocation!.Version, _build);
-        var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/treeView.js");
-        var draft = await module.InvokeAsync<string?>("loadDraft", DraftKey);
-        _module = module;
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/treeView.js");
+        }
+        catch (JSException ex)
+        {
+            _loadError = $"the page script did not load ({ex.Message}). Reload to try again.";
+            StateHasChanged();
+            return;
+        }
+        var draft = await LoadStoredAsync(DraftKey);
         if ((_allocation, _allocation.Version, _build) != before)
         {
             // The user changed the plan while the page was loading: keep that rather than the old draft.
@@ -271,7 +280,7 @@ else
 
         await StartViewAsync();
 
-        var character = await _module.InvokeAsync<string?>("loadDraft", CharacterKey);
+        var character = await LoadStoredAsync(CharacterKey);
         if (_characterInput is null && _character is null && !string.IsNullOrWhiteSpace(character))
         {
             _characterInput = character;
@@ -283,8 +292,7 @@ else
     private async Task CompareCharacterAsync()
     {
         ReadCharacter();
-        if (_character is not null && _module is not null)
-            await _module.InvokeVoidAsync("saveDraft", CharacterKey, _characterInput ?? "");
+        if (_character is not null) await SaveStoredAsync(CharacterKey, _characterInput ?? "");
     }
 
     private void ReadCharacter()
@@ -306,7 +314,7 @@ else
         _character = null;
         _characterInput = null;
         _characterError = null;
-        if (_module is not null) await _module.InvokeVoidAsync("saveDraft", CharacterKey, "");
+        await SaveStoredAsync(CharacterKey, "");
     }
 
     private void NewAllocation(int classIndex, string? ascendancyId = null)
@@ -319,7 +327,7 @@ else
     {
         if (!int.TryParse(e.Value?.ToString(), out var index) || index == _allocation!.ClassIndex) return;
         if (_allocation.AscendancyPoints > 0
-            && !await JS.InvokeAsync<bool>("confirm", "Changing class drops the ascendancy passives. Continue?"))
+            && !await ConfirmAsync("Changing class drops the ascendancy passives. Continue?"))
         {
             // Recreate the select so it shows the current class again.
             _classSelectKey++;
@@ -348,7 +356,15 @@ else
     /// <summary>A phone screen shows the whole tree too small to use, so start at the class instead.</summary>
     private async Task StartViewAsync()
     {
-        if (_view is null || !await _module!.InvokeAsync<bool>("isNarrow")) return;
+        if (_view is null || _module is null) return;
+        try
+        {
+            if (!await _module.InvokeAsync<bool>("isNarrow")) return;
+        }
+        catch (JSException)
+        {
+            return; // Then keep the whole-tree view.
+        }
         await _view.Ready;
         await _view.FocusAsync(_allocation!.StartNode, 2500);
     }
@@ -498,7 +514,15 @@ else
     {
         var build = CurrentBuild();
         var fileName = string.Concat(build.Name.Select(c => char.IsControl(c) || "<>:\"/\\|?*".Contains(c) ? '_' : c)) + ".build";
-        await _module!.InvokeVoidAsync("download", fileName, BuildSerializer.Serialize(build));
+        try
+        {
+            await _module!.InvokeVoidAsync("download", fileName, BuildSerializer.Serialize(build));
+        }
+        catch (JSException ex)
+        {
+            ShowError($"Could not download {fileName}: {ex.Message}. Use Copy instead.");
+            return;
+        }
         _status = $"Exported {fileName}. Put it in Documents/My Games/Path of Exile 2/BuildPlanner to use it in game.";
     }
 
@@ -517,7 +541,7 @@ else
 
     private async Task ResetAsync()
     {
-        if (!await JS.InvokeAsync<bool>("confirm", "Remove all allocated passives?")) return;
+        if (!await ConfirmAsync("Remove all allocated passives?")) return;
         _allocation!.Reset();
         ClearPreview();
         await SaveDraftAsync();
@@ -525,8 +549,57 @@ else
 
     private async Task SaveDraftAsync()
     {
-        if (_module is null || _allocation is null) return;
-        await _module.InvokeVoidAsync("saveDraft", DraftKey, BuildSerializer.Serialize(CurrentBuild()));
+        if (_allocation is null) return;
+        await SaveStoredAsync(DraftKey, BuildSerializer.Serialize(CurrentBuild()));
+    }
+
+    private async Task<bool> ConfirmAsync(string question)
+    {
+        try
+        {
+            return await JS.InvokeAsync<bool>("confirm", question);
+        }
+        catch (JSException)
+        {
+            return false; // Without an answer, don't throw away the user's work.
+        }
+    }
+
+    // Local storage can be blocked (privacy settings, some private windows) or full: the planner still works,
+    // it just can't keep the plan between visits.
+    private async Task<string?> LoadStoredAsync(string key)
+    {
+        if (_module is null) return null;
+        try
+        {
+            return await _module.InvokeAsync<string?>("loadDraft", key);
+        }
+        catch (JSException)
+        {
+            WarnStorage();
+            return null;
+        }
+    }
+
+    private async Task SaveStoredAsync(string key, string text)
+    {
+        if (_module is null) return;
+        try
+        {
+            await _module.InvokeVoidAsync("saveDraft", key, text);
+        }
+        catch (JSException)
+        {
+            WarnStorage();
+        }
+    }
+
+    private void WarnStorage()
+    {
+        if (_storageWarned) return;
+        _storageWarned = true;
+        _messages.Add(("This browser does not let the planner save, so the plan is lost when the page closes. Export it to keep it.", false));
+        StateHasChanged();
     }
 
     private async Task FocusAscendancyAsync()
