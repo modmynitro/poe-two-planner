@@ -1,0 +1,120 @@
+@using PoeTwoPlanner.Core.Planning
+@using PoeTwoPlanner.Core.Tree
+@using PoeTwoPlanner.Web.Services
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<svg @ref="_svg" class="tree" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
+    <g class="edges">@_edges</g>
+    <g class="nodes">@_nodes</g>
+    @if (Preview.Count > 0)
+    {
+        <g class="preview @(PreviewRemoves ? "rem" : "add")">
+            @foreach (var e in PreviewEdges())
+            {
+                <path d="@SvgMarkup.PathData(Tree, e)" />
+            }
+            @foreach (var s in Preview)
+            {
+                var n = Tree[s];
+                <circle cx="@SvgMarkup.F(n.X)" cy="@SvgMarkup.F(n.Y)" r="@SvgMarkup.F(SvgMarkup.Radius(n) + 25)" />
+            }
+        </g>
+    }
+</svg>
+
+@code {
+    private ElementReference _svg;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _view;
+    private DotNetObjectReference<TreeView>? _self;
+
+    private MarkupString _edges;
+    private MarkupString _nodes;
+    private (Allocation?, int, string?, object?) _renderedKey;
+
+    [Parameter, EditorRequired] public PassiveTree Tree { get; set; } = null!;
+    [Parameter, EditorRequired] public Allocation Allocation { get; set; } = null!;
+    [Parameter] public IReadOnlyDictionary<int, int> WeaponSets { get; set; } = new Dictionary<int, int>();
+    [Parameter] public string? Search { get; set; }
+
+    /// <summary>Nodes to highlight as the result of clicking the hovered node.</summary>
+    [Parameter] public IReadOnlyList<int> Preview { get; set; } = [];
+    [Parameter] public bool PreviewRemoves { get; set; }
+
+    [Parameter] public EventCallback<int> OnNodeClicked { get; set; }
+    [Parameter] public EventCallback<NodeHover?> OnNodeHovered { get; set; }
+
+    public sealed record NodeHover(int Skill, double ClientX, double ClientY);
+
+    protected override void OnParametersSet()
+    {
+        var key = (Allocation, Allocation.Version, Search, (object?)WeaponSets);
+        if (key == _renderedKey) return;
+        _renderedKey = key;
+        _edges = new MarkupString(SvgMarkup.Edges(Tree, Allocation));
+        _nodes = new MarkupString(SvgMarkup.Nodes(Tree, Allocation, WeaponSets, Search));
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/treeView.js");
+        _self = DotNetObjectReference.Create(this);
+        var (minX, minY, maxX, maxY) = Tree.Bounds;
+        _view = await _module.InvokeAsync<IJSObjectReference>("init", _svg, _self, new { minX, minY, maxX, maxY });
+    }
+
+    public async Task FitAsync()
+    {
+        if (_view is not null) await _view.InvokeVoidAsync("fit");
+    }
+
+    public async Task ZoomAsync(double factor)
+    {
+        if (_view is not null) await _view.InvokeVoidAsync("zoom", factor);
+    }
+
+    public async Task FocusAsync(int skill, double width)
+    {
+        if (Tree.TryGet(skill, out var n)) await FocusAsync(n.X, n.Y, width);
+    }
+
+    public async Task FocusAsync(double x, double y, double width)
+    {
+        if (_view is not null) await _view.InvokeVoidAsync("focus", x, y, width);
+    }
+
+    [JSInvokable] public Task OnNodeClick(int skill) => OnNodeClicked.InvokeAsync(skill);
+
+    [JSInvokable] public Task OnNodeHover(int skill, double x, double y) => OnNodeHovered.InvokeAsync(new NodeHover(skill, x, y));
+
+    [JSInvokable] public Task OnNodeLeave() => OnNodeHovered.InvokeAsync(null);
+
+    /// <summary>Edges that would change state: between preview nodes, or from a preview node to an allocated one.</summary>
+    private IEnumerable<PassiveEdge> PreviewEdges()
+    {
+        var set = Preview.ToHashSet();
+        foreach (var s in Preview)
+        {
+            foreach (var other in Tree[s].Neighbors)
+            {
+                if (set.Contains(other) ? other < s : !Allocation.IsAllocated(other)) continue;
+                if (Tree.FindEdge(s, other) is { } e) yield return e;
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_view is not null) await _view.DisposeAsync();
+            if (_module is not null) await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        _self?.Dispose();
+    }
+}

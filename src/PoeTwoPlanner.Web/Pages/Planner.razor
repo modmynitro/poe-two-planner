@@ -1,0 +1,407 @@
+@page "/"
+@using PoeTwoPlanner.Core.Build
+@using PoeTwoPlanner.Core.Planning
+@using PoeTwoPlanner.Core.Tree
+@using PoeTwoPlanner.Web.Components
+@using PoeTwoPlanner.Web.Services
+@implements IAsyncDisposable
+@inject TreeService TreeService
+@inject IJSRuntime JS
+
+<PageTitle>@(string.IsNullOrWhiteSpace(_name) ? "PoE2 Planner" : $"{_name} · PoE2 Planner")</PageTitle>
+
+@if (_loadError is not null)
+{
+    <div class="center-message error">Could not load the passive tree: @_loadError</div>
+}
+else if (_tree is null || _allocation is null)
+{
+    <div class="center-message">Loading passive tree…</div>
+}
+else
+{
+    <div class="planner">
+        <aside class="sidebar">
+            <h1>PoE2 Planner</h1>
+
+            <section>
+                <label class="field">
+                    <span>Build name</span>
+                    <input @bind="_name" @bind:after="SaveDraftAsync" placeholder="New build" />
+                </label>
+                <label class="field">
+                    <span>Class</span>
+                    <select @key="_classSelectKey" value="@_allocation.ClassIndex" @onchange="OnClassChanged">
+                        @foreach (var c in _tree.Classes)
+                        {
+                            <option value="@c.Index">@c.Name</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Ascendancy</span>
+                    <select value="@(_allocation.AscendancyId ?? "")" @onchange="OnAscendancyChanged"
+                            disabled="@(_tree.Classes[_allocation.ClassIndex].Ascendancies.Count == 0)">
+                        <option value="">None</option>
+                        @foreach (var a in _tree.Classes[_allocation.ClassIndex].Ascendancies)
+                        {
+                            <option value="@a.Id">@a.Name</option>
+                        }
+                    </select>
+                </label>
+            </section>
+
+            <section class="points">
+                <div><strong>@_allocation.MainPoints</strong><span>passive points</span></div>
+                <div><strong>@_allocation.AscendancyPoints</strong><span>ascendancy points</span></div>
+            </section>
+
+            <section class="actions">
+                <label class="button primary">
+                    Import .build
+                    <InputFile OnChange="OnFileSelected" accept=".build,.json,application/json" />
+                </label>
+                <button class="button" @onclick="() => _showPaste = !_showPaste">Paste JSON</button>
+                <button class="button" @onclick="ExportAsync">Export .build</button>
+                <button class="button" @onclick="CopyAsync">Copy JSON</button>
+                <button class="button danger" @onclick="ResetAsync">Reset tree</button>
+            </section>
+
+            @if (_showPaste)
+            {
+                <section class="paste">
+                    <textarea @bind="_pasted" placeholder="Paste the contents of a .build file"></textarea>
+                    <button class="button primary" @onclick="ImportPastedAsync" disabled="@string.IsNullOrWhiteSpace(_pasted)">Import</button>
+                </section>
+            }
+
+            @if (_status is not null)
+            {
+                <p class="status">@_status</p>
+            }
+            @if (_messages.Count > 0)
+            {
+                <section class="messages">
+                    @foreach (var m in _messages)
+                    {
+                        <p class="@(m.IsError ? "error" : "warning")">@m.Text</p>
+                    }
+                </section>
+            }
+
+            <section>
+                <label class="field">
+                    <span>Search nodes</span>
+                    <input @bind="_search" @bind:event="oninput" placeholder="e.g. Armour, Resolute Technique" />
+                </label>
+                @if (!string.IsNullOrWhiteSpace(_search))
+                {
+                    <p class="hint">@SearchCount() matching nodes highlighted</p>
+                }
+            </section>
+
+            @if (_build is { } b && (b.Author is not null || b.Description is not null || b.Link is not null))
+            {
+                <section class="build-info">
+                    @if (b.Author is not null) { <p>by @b.Author</p> }
+                    @if (b.Description is not null) { <p class="description">@StatText.PlainBuildText(b.Description)</p> }
+                    @if (b.Link is not null && Uri.TryCreate(b.Link, UriKind.Absolute, out var link) && link.Scheme is "https" or "http")
+                    {
+                        <p><a href="@link" target="_blank" rel="noopener noreferrer">Build guide</a></p>
+                    }
+                    @if (b.Skills is { Count: > 0 }) { <p class="hint">@b.Skills.Count skills and inventory hints are kept on export.</p> }
+                </section>
+            }
+
+            <section class="legend">
+                <span><i class="dot alloc"></i>allocated</span>
+                <span><i class="dot ws1"></i>weapon set 1</span>
+                <span><i class="dot ws2"></i>weapon set 2</span>
+                <span><i class="dot add"></i>will add</span>
+                <span><i class="dot rem"></i>will remove</span>
+            </section>
+            <p class="hint">Drag to pan, scroll to zoom. Click a node to take the shortest path to it; click an allocated node to remove it and what depends on it.</p>
+        </aside>
+
+        <main class="tree-area">
+            <TreeView @ref="_view" Tree="_tree" Allocation="_allocation" WeaponSets="_weaponSets" Search="@_search"
+                      Preview="_preview" PreviewRemoves="_previewRemoves"
+                      OnNodeClicked="OnNodeClicked" OnNodeHovered="OnNodeHovered" />
+            <div class="zoom-controls">
+                <button @onclick="() => _view!.ZoomAsync(0.7)" title="Zoom in">+</button>
+                <button @onclick="() => _view!.ZoomAsync(1 / 0.7)" title="Zoom out">−</button>
+                <button @onclick="() => _view!.FitAsync()" title="Show whole tree">Fit</button>
+                <button @onclick="() => _view!.FocusAsync(_allocation.StartNode, 9000)" title="Go to class start">Start</button>
+                @if (_allocation.AscendancyId is not null)
+                {
+                    <button @onclick="FocusAscendancyAsync" title="Go to ascendancy">Ascendancy</button>
+                }
+            </div>
+            @if (_hover is { } h && _tree.TryGet(h.Skill, out var node))
+            {
+                <NodeTooltip Node="node" Hover="h" Entry="EntryFor(node)" WeaponSet="WeaponSetFor(node)"
+                             Allocated="_allocation.IsAllocated(node.Skill)" Selectable="_allocation.IsSelectable(node.Skill)"
+                             Change="_preview.Count" Removes="_previewRemoves" />
+            }
+        </main>
+    </div>
+}
+
+@code {
+    private const string DraftKey = "poe2planner.draft";
+
+    private PassiveTree? _tree;
+    private Allocation? _allocation;
+    private BuildFile? _build;
+    private IReadOnlyDictionary<int, int> _weaponSets = new Dictionary<int, int>();
+    private string? _loadError;
+    private string _name = "";
+    private string? _search;
+    private bool _showPaste;
+    private int _classSelectKey;
+    private string? _pasted;
+    private string? _status;
+    private List<(string Text, bool IsError)> _messages = [];
+
+    private TreeView? _view;
+    private TreeView.NodeHover? _hover;
+    private IReadOnlyList<int> _preview = [];
+    private bool _previewRemoves;
+    private IJSObjectReference? _module;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _tree = await TreeService.GetAsync();
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.Message;
+            return;
+        }
+        NewAllocation(_tree.Classes.FirstOrDefault(c => c.Name == "Warrior")?.Index ?? 0);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_module is not null || _tree is null) return;
+        _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/treeView.js");
+        var draft = await _module.InvokeAsync<string?>("loadDraft", DraftKey);
+        if (!string.IsNullOrWhiteSpace(draft))
+        {
+            try
+            {
+                Import(BuildSerializer.Deserialize(draft), announce: false);
+                StateHasChanged();
+            }
+            catch (BuildFormatException)
+            {
+                // A broken draft is not worth bothering the user about; start fresh.
+            }
+        }
+    }
+
+    private void NewAllocation(int classIndex, string? ascendancyId = null)
+    {
+        _allocation = new Allocation(_tree!, classIndex, ascendancyId);
+        ClearPreview();
+    }
+
+    private async Task OnClassChanged(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var index) || index == _allocation!.ClassIndex) return;
+        if (_allocation.MainPoints + _allocation.AscendancyPoints > 0
+            && !await JS.InvokeAsync<bool>("confirm", "Changing class resets the tree. Continue?"))
+        {
+            // Recreate the select so it shows the current class again.
+            _classSelectKey++;
+            return;
+        }
+
+        // Keep a start node shared by both classes (e.g. Witch/Sorceress) from losing the tree.
+        var keep = _tree!.ClassStart(index).Skill == _allocation.StartNode ? _allocation.Order.ToList() : [];
+        NewAllocation(index);
+        _allocation.AllocateUnchecked(keep);
+        await SaveDraftAsync();
+    }
+
+    private async Task OnAscendancyChanged(ChangeEventArgs e)
+    {
+        var id = e.Value?.ToString();
+        _allocation!.SetAscendancy(string.IsNullOrEmpty(id) ? null : id);
+        ClearPreview();
+        await SaveDraftAsync();
+    }
+
+    private async Task OnNodeClicked(int skill)
+    {
+        if (_allocation!.Toggle(skill).Count == 0) return;
+        UpdatePreview();
+        _status = null;
+        await SaveDraftAsync();
+    }
+
+    private Task OnNodeHovered(TreeView.NodeHover? hover)
+    {
+        _hover = hover;
+        UpdatePreview();
+        return Task.CompletedTask;
+    }
+
+    private void UpdatePreview()
+    {
+        if (_hover is null || _allocation is null)
+        {
+            ClearPreview();
+            return;
+        }
+        _previewRemoves = _allocation.IsAllocated(_hover.Skill);
+        _preview = _previewRemoves ? _allocation.RemovalFor(_hover.Skill) : _allocation.PathTo(_hover.Skill);
+    }
+
+    private void ClearPreview()
+    {
+        _preview = [];
+        _previewRemoves = false;
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            await using var stream = e.File.OpenReadStream(maxAllowedSize: 2 * 1024 * 1024);
+            using var reader = new StreamReader(stream);
+            ImportText(await reader.ReadToEndAsync(), e.File.Name);
+        }
+        catch (IOException ex)
+        {
+            ShowError($"Could not read {e.File.Name}: {ex.Message}");
+        }
+        await SaveDraftAsync();
+    }
+
+    private async Task ImportPastedAsync()
+    {
+        if (ImportText(_pasted ?? "", "pasted JSON"))
+        {
+            _pasted = null;
+            _showPaste = false;
+        }
+        await SaveDraftAsync();
+    }
+
+    private bool ImportText(string json, string source)
+    {
+        try
+        {
+            Import(BuildSerializer.Deserialize(json), announce: true, source);
+            return true;
+        }
+        catch (BuildFormatException ex)
+        {
+            ShowError($"Could not import {source}. {ex.Message}");
+            return false;
+        }
+    }
+
+    private void Import(BuildFile build, bool announce, string? source = null)
+    {
+        var result = BuildMapper.Import(_tree!, build);
+        _allocation = result.Allocation;
+        _build = result.Build;
+        _name = build.Name;
+        _weaponSets = BuildMapper.WeaponSets(_tree!, build);
+        ClearPreview();
+
+        _messages = [];
+        if (build.Ascendancy is { } a && !_tree!.Ascendancies.ContainsKey(a))
+            _messages.Add(($"Unknown ascendancy \"{a}\"; the class was guessed from the passives.", false));
+        else if (result.ClassGuessed && (build.Passives?.Count ?? 0) > 0)
+            _messages.Add(("The build names no ascendancy; the class was guessed from the passives. Pick the right one above if needed.", false));
+        if (result.UnknownIds.Count > 0)
+            _messages.Add(($"{result.UnknownIds.Count} passive(s) are not in this tree version and were kept as-is: {string.Join(", ", result.UnknownIds.Take(8))}{(result.UnknownIds.Count > 8 ? ", …" : "")}", false));
+        if (result.UnselectableIds.Count > 0)
+            _messages.Add(($"{result.UnselectableIds.Count} passive(s) belong to another class or ascendancy and were skipped: {string.Join(", ", result.UnselectableIds.Take(8))}", false));
+        var disconnected = result.Allocation.Disconnected().Count;
+        if (disconnected > 0)
+            _messages.Add(($"{disconnected} allocated passive(s) are not connected to the class start.", false));
+
+        _status = announce ? $"Imported \"{build.Name}\" from {source}." : null;
+    }
+
+    private void ShowError(string message)
+    {
+        _status = null;
+        _messages = [(message, true)];
+    }
+
+    private BuildFile CurrentBuild()
+    {
+        var build = BuildMapper.Export(_allocation!, _build);
+        build.Name = string.IsNullOrWhiteSpace(_name) ? "New build" : _name.Trim();
+        return build;
+    }
+
+    private async Task ExportAsync()
+    {
+        var build = CurrentBuild();
+        var fileName = string.Concat(build.Name.Select(c => char.IsControl(c) || "<>:\"/\\|?*".Contains(c) ? '_' : c)) + ".build";
+        await _module!.InvokeVoidAsync("download", fileName, BuildSerializer.Serialize(build));
+        _status = $"Exported {fileName}. Put it in Documents/My Games/Path of Exile 2/BuildPlanner to use it in game.";
+    }
+
+    private async Task CopyAsync()
+    {
+        try
+        {
+            await _module!.InvokeVoidAsync("copyText", BuildSerializer.Serialize(CurrentBuild()));
+            _status = "Copied the .build JSON to the clipboard.";
+        }
+        catch (JSException ex)
+        {
+            ShowError($"Could not copy to the clipboard: {ex.Message}");
+        }
+    }
+
+    private async Task ResetAsync()
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", "Remove all allocated passives?")) return;
+        _allocation!.Reset();
+        ClearPreview();
+        await SaveDraftAsync();
+    }
+
+    private async Task SaveDraftAsync()
+    {
+        if (_module is null || _allocation is null) return;
+        await _module.InvokeVoidAsync("saveDraft", DraftKey, BuildSerializer.Serialize(CurrentBuild()));
+    }
+
+    private async Task FocusAscendancyAsync()
+    {
+        var nodes = _tree!.Nodes.Where(n => n.AscendancyId == _allocation!.AscendancyId && !n.IsDetached).ToList();
+        if (nodes.Count == 0) return;
+        var (minX, maxX) = (nodes.Min(n => n.X), nodes.Max(n => n.X));
+        var (minY, maxY) = (nodes.Min(n => n.Y), nodes.Max(n => n.Y));
+        await _view!.FocusAsync((minX + maxX) / 2, (minY + maxY) / 2, Math.Max(maxX - minX, maxY - minY) * 1.6 + 600);
+    }
+
+    private int SearchCount() =>
+        _tree!.Nodes.Count(n => SvgMarkup.IsVisible(n, _allocation!) && SvgMarkup.Matches(n, _search!.Trim()));
+
+    private BuildPassive? EntryFor(PassiveNode node) => _build?.Passives?.FirstOrDefault(p => p.Id == node.Id);
+
+    private int? WeaponSetFor(PassiveNode node) => _weaponSets.TryGetValue(node.Skill, out var ws) ? ws : null;
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_module is not null) await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+}

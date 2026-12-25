@@ -1,2 +1,30 @@
 # poe-two-planner
-Simple POE2 skill planner with sync
+Simple POE2 skill planner with sync.
+
+A Blazor WebAssembly passive tree planner for Path of Exile 2. It reads and writes the game's own
+Build Planner format (`*.build`, JSON). That is the format Mobalytics' "Build Planner Export" produces.
+
+## Features
+- Import a `.build` file, or paste its JSON. Passives, ascendancy, weapon sets, level ranges and notes are shown.
+- Edit the tree. Click a node to allocate the shortest path to it. Click an allocated node to remove it and everything that depends on it. Hovering shows what a click would change.
+- Export a `.build` file again. Skills, inventory hints, notes and unknown fields are kept unchanged.
+  Put the file in `Documents/My Games/Path of Exile 2/BuildPlanner` to use it in game.
+- Search nodes by name or stat. The current build is kept in the browser between visits.
+
+## Run
+```sh
+dotnet run --project src/PoeTwoPlanner.Web
+dotnet test
+```
+
+## Layout
+- `src/PoeTwoPlanner.Core`: tree loading, `.build` (de)serialization, allocation rules. No UI.
+- `src/PoeTwoPlanner.Web`: Blazor WASM app. The tree is drawn as SVG; pan and zoom live in `wwwroot/js/treeView.js`.
+- `tests/PoeTwoPlanner.Core.Tests`: xUnit tests against the real tree data.
+
+## Tree data
+`src/PoeTwoPlanner.Web/wwwroot/data/tree.json` is GGG's official export from
+[grindinggear/poe2-skilltree-export](https://github.com/grindinggear/poe2-skilltree-export).
+To update it, run `tools/update-tree.sh [tag-or-branch]`.
+
+Format reference: https://www.pathofexile.com/developer/docs/game (Build Planner section).

@@ -1,0 +1,67 @@
+@using PoeTwoPlanner.Core.Build
+@using PoeTwoPlanner.Core.Tree
+@using PoeTwoPlanner.Web.Services
+
+<div class="tooltip @KindClass" style="left:@Px(Hover.ClientX + 18);top:@Px(Hover.ClientY + 18)">
+    <div class="tooltip-title">@(string.IsNullOrEmpty(Node.Name) ? Node.Id : StatText.Plain(Node.Name))</div>
+    <div class="tooltip-kind">@KindLabel</div>
+    @if (Node.Stats.Count > 0)
+    {
+        <ul class="tooltip-stats">
+            @foreach (var stat in Node.Stats)
+            {
+                <li>@StatText.Plain(stat)</li>
+            }
+        </ul>
+    }
+    @if (Entry?.AdditionalText is { } note)
+    {
+        <div class="tooltip-note">@StatText.PlainBuildText(note)</div>
+    }
+    @if (WeaponSet is { } ws)
+    {
+        <div class="tooltip-meta">Weapon set @ws</div>
+    }
+    @if (Entry?.LevelInterval is { } lvl)
+    {
+        <div class="tooltip-meta">Levels @LevelText(lvl)</div>
+    }
+    <div class="tooltip-action">@ActionText</div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PassiveNode Node { get; set; } = null!;
+    [Parameter, EditorRequired] public TreeView.NodeHover Hover { get; set; } = null!;
+    [Parameter] public BuildPassive? Entry { get; set; }
+    [Parameter] public int? WeaponSet { get; set; }
+    [Parameter] public bool Allocated { get; set; }
+    [Parameter] public bool Selectable { get; set; }
+    [Parameter] public int Change { get; set; }
+    [Parameter] public bool Removes { get; set; }
+
+    private string KindClass => Node.Kind.ToString().ToLowerInvariant();
+
+    private string KindLabel => Node.Kind switch
+    {
+        NodeKind.ClassStart => "Class start",
+        NodeKind.AscendancyStart => "Ascendancy start",
+        NodeKind.JewelSocket => "Jewel socket",
+        _ when Node.IsAttribute => "Attribute (choose Str/Dex/Int in game)",
+        _ => Node.Kind.ToString(),
+    } + (Node.IsAscendancy ? " · Ascendancy" : "");
+
+    private string ActionText =>
+        !Selectable ? "Not available for this class/ascendancy"
+        : Node.Kind is NodeKind.ClassStart or NodeKind.AscendancyStart && Allocated ? "Always allocated"
+        : Removes ? $"Click to remove {Change} point{(Change == 1 ? "" : "s")}"
+        : Change > 0 ? $"Click to allocate {Change} point{(Change == 1 ? "" : "s")}"
+        : "Not reachable";
+
+    private static string LevelText(System.Text.Json.JsonElement e) => e.ValueKind switch
+    {
+        System.Text.Json.JsonValueKind.Array => string.Join("–", e.EnumerateArray().Select(x => x.ToString())),
+        _ => e.ToString() + "+",
+    };
+
+    private static string Px(double v) => v.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "px";
+}

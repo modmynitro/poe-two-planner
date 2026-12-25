@@ -1,0 +1,32 @@
+{
+  "name": "Sample Titan",
+  "author": "Tester",
+  "link": "https://example.invalid/build",
+  "description": "Covers every field form.",
+  "ascendancy": "Warrior1",
+  "passives": [
+    "melee17",
+    { "id": "strength3", "level_interval": [1, 20], "additional_text": "<gold>{Take strength}" },
+    { "id": "armour6", "weapon_set": 1, "level_interval": 12 },
+    "AscendancyWarrior1Small1",
+    "not_a_real_node",
+    { "id": "melee18", "future_field": { "x": 1 } }
+  ],
+  "skills": [
+    "Metadata/Items/Gems/SkillGemBoneshatter",
+    {
+      "id": "Metadata/Items/Gems/SkillGemEarthquake",
+      "level_interval": [1, 100],
+      "additional_text": "Main skill",
+      "support_skills": [
+        "Metadata/Items/Gems/SupportGemFastForward",
+        { "id": "Metadata/Items/Gems/SupportGemBrutality", "level_interval": 30 }
+      ]
+    }
+  ],
+  "inventory_slots": [
+    { "inventory_id": "Weapon1" },
+    { "inventory_id": "BodyArmour1", "slot_x": 0, "slot_y": 0, "unique_name": "Kalandra's Touch", "additional_text": "Any life chest" }
+  ],
+  "unknown_top_level": true
+}

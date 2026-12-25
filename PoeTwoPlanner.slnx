@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PoeTwoPlanner.Core/PoeTwoPlanner.Core.csproj" />
+    <Project Path="src/PoeTwoPlanner.Web/PoeTwoPlanner.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PoeTwoPlanner.Core.Tests/PoeTwoPlanner.Core.Tests.csproj" />
+  </Folder>
+</Solution>
