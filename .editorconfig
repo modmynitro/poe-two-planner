@@ -1,0 +1,5 @@
+root = true
+
+# Test names read as sentences in the results (Plain_strips_tree_markup), so underscores are wanted there.
+[tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none

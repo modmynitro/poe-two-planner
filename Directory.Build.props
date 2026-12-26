@@ -3,5 +3,7 @@
   <PropertyGroup>
     <!-- Run the code-style (IDE) analyzers during build, not only in the editor. -->
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- Turn on the .NET analyzers' recommended rule set as build warnings. -->
+    <AnalysisMode>Recommended</AnalysisMode>
   </PropertyGroup>
 </Project>
