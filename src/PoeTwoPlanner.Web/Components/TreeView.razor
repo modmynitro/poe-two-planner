@@ -5,6 +5,8 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 
+@* The SVG is three viewports wide and high, centred on this box; treeView.js keeps the view in its middle. *@
+<div class="tree-view">
 <svg @ref="_svg" class="tree" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
     <defs>@_defs</defs>
     <g class="edges">@_staticEdges</g>
@@ -33,6 +35,7 @@
                 r="@SvgMarkup.F(_markup!.HitRadius(selected) + 40)" />
     }
 </svg>
+</div>
 
 @code {
     private ElementReference _svg;

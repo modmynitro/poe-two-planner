@@ -1,19 +1,34 @@
 // Pan/zoom and pointer handling for the passive tree SVG.
-// Blazor renders the nodes; this module owns the viewBox and forwards node clicks/hovers to .NET,
+// Blazor renders the nodes; this module owns the view and forwards node clicks/hovers to .NET,
 // so thousands of nodes need no individual Blazor event handlers.
+//
+// Repainting the tree (about 11,000 sprites) is slow, so panning and zooming don't repaint it. The SVG is drawn
+// MARGIN viewports larger than the visible area on every side, and while the view moves only a CSS transform on the
+// SVG changes, which the compositor applies to the pixels already drawn. The drawing is redone ("committed") for the
+// new view once the view nears the edge of what is drawn, zooms far enough to blur, or comes to rest.
 
 const DRAG_THRESHOLD = 4;
+const MARGIN = 1;          // drawn area beyond the visible one, in viewports per side (must match app.css)
+const MAX_SCALE = 1.6;     // zooming in further than this before a commit would look blurry
+const SETTLE_MS = 150;     // commit once the view has not moved for this long
 
 export function init(svg, dotnet, bounds) {
+    const viewport = svg.parentElement;
     const full = {
         x: bounds.minX - 500,
         y: bounds.minY - 500,
         w: bounds.maxX - bounds.minX + 1000,
         h: bounds.maxY - bounds.minY + 1000,
     };
-    const state = { svg, dotnet, full, vb: fitted(svg, full), drag: null, hovered: null, suppressClick: false,
-                    pointers: new Map(), pinch: null, lastPointerType: "mouse" };
-    apply(state);
+    const state = { svg, viewport, dotnet, full, size: { w: 1, h: 1 }, vb: null, live: null, settle: 0,
+                    drag: null, hovered: null, suppressClick: false, pointers: new Map(), pinch: null,
+                    lastPointerType: "mouse" };
+    measure(state);
+    state.live = fitted(state, full);
+    commit(state);
+
+    // Sizes are cached so moving the view never forces a layout; a resize redraws for the new shape.
+    new ResizeObserver(() => { measure(state); commit(state); }).observe(viewport);
 
     svg.addEventListener("wheel", e => {
         e.preventDefault();
@@ -35,7 +50,7 @@ export function init(svg, dotnet, bounds) {
         }
         if (state.pointers.size > 2) return;
         state.suppressClick = false;
-        state.drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, vb: { ...state.vb }, moved: false };
+        state.drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, view: { ...state.live }, moved: false };
     });
 
     svg.addEventListener("pointermove", e => {
@@ -45,10 +60,8 @@ export function init(svg, dotnet, bounds) {
         if (state.pinch && state.pointers.size === 2) {
             const now = pinchOf(state.pointers), before = state.pinch;
             zoomAt(state, now.x, now.y, before.dist / Math.max(now.dist, 1));
-            const scale = state.vb.w / svg.clientWidth;
-            state.vb.x -= (now.x - before.x) * scale;
-            state.vb.y -= (now.y - before.y) * scale;
-            apply(state);
+            const scale = state.live.w / state.size.w;
+            move(state, { ...state.live, x: state.live.x - (now.x - before.x) * scale, y: state.live.y - (now.y - before.y) * scale });
             state.pinch = now;
             return;
         }
@@ -65,10 +78,8 @@ export function init(svg, dotnet, bounds) {
                 }
             }
             if (d.moved) {
-                const scale = state.vb.w / svg.clientWidth;
-                state.vb.x = d.vb.x - dx * scale;
-                state.vb.y = d.vb.y - dy * scale;
-                apply(state);
+                const scale = d.view.w / state.size.w;
+                move(state, { ...d.view, x: d.view.x - dx * scale, y: d.view.y - dy * scale });
                 return;
             }
         }
@@ -118,14 +129,14 @@ export function init(svg, dotnet, bounds) {
     });
 
     return {
-        fit: () => { state.vb = fitted(svg, state.full); apply(state); },
+        fit: () => { state.live = fitted(state, state.full); commit(state); },
         focus: (x, y, width) => {
-            const aspect = svg.clientHeight / Math.max(svg.clientWidth, 1);
-            state.vb = { x: x - width / 2, y: y - (width * aspect) / 2, w: width, h: width * aspect };
-            apply(state);
+            const height = width * state.size.h / state.size.w;
+            state.live = { x: x - width / 2, y: y - height / 2, w: width, h: height };
+            commit(state);
         },
         zoom: factor => {
-            const r = svg.getBoundingClientRect();
+            const r = viewport.getBoundingClientRect();
             zoomAt(state, r.left + r.width / 2, r.top + r.height / 2, factor);
         },
     };
@@ -141,33 +152,57 @@ function pinchOf(pointers) {
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, dist: Math.hypot(a.x - b.x, a.y - b.y) };
 }
 
+function measure(state) {
+    const r = state.viewport.getBoundingClientRect();
+    state.size = { w: Math.max(r.width, 1), h: Math.max(r.height, 1) };
+}
+
 function zoomAt(state, clientX, clientY, factor) {
-    const { svg, vb, full } = state;
-    const w = Math.min(Math.max(vb.w * factor, 800), fitted(svg, full).w * 1.5);
-    const f = w / vb.w;
-    const r = svg.getBoundingClientRect();
-    const px = vb.x + ((clientX - r.left) / r.width) * vb.w;
-    const py = vb.y + ((clientY - r.top) / r.height) * vb.h;
-    state.vb = { x: px - (px - vb.x) * f, y: py - (py - vb.y) * f, w, h: vb.h * f };
-    apply(state);
+    const { live, size } = state;
+    const r = state.viewport.getBoundingClientRect();
+    const w = Math.min(Math.max(live.w * factor, 800), fitted(state, state.full).w * 1.5);
+    const f = w / live.w;
+    const px = live.x + ((clientX - r.left) / size.w) * live.w;
+    const py = live.y + ((clientY - r.top) / size.h) * live.h;
+    move(state, { x: px - (px - live.x) * f, y: py - (py - live.y) * f, w, h: live.h * f });
 }
 
-/** A view box that shows all of `full`, widened when the element is wider than the tree. */
-function fitted(svg, full) {
-    const aspect = svg.clientHeight / Math.max(svg.clientWidth, 1) || full.h / full.w;
+/** A view that shows all of `full`, widened when the viewport is wider than the tree. */
+function fitted(state, full) {
+    const aspect = state.size.h / state.size.w || full.h / full.w;
     const w = Math.max(full.w, full.h / aspect);
-    return { x: full.x + (full.w - w) / 2, y: full.y, w, h: full.h };
+    const h = w * aspect;
+    return { x: full.x + (full.w - w) / 2, y: full.y + (full.h - h) / 2, w, h };
 }
 
-function apply(state) {
-    const { svg, vb } = state;
-    // Keep the aspect ratio of the element so zoom math stays simple.
-    const aspect = svg.clientHeight / Math.max(svg.clientWidth, 1) || vb.h / vb.w;
-    const cy = vb.y + vb.h / 2;
-    vb.h = vb.w * aspect;
-    vb.y = cy - vb.h / 2;
-    svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
-    svg.style.setProperty("--zoom", (vb.w / svg.clientWidth).toFixed(2));
+/** Shows `view` by transforming what is already drawn; redraws only when that would leave a gap or blur. */
+function move(state, view) {
+    state.live = view;
+    const { vb } = state;
+    const scale = vb.w / view.w;
+    const drawn = { x: vb.x - MARGIN * vb.w, y: vb.y - MARGIN * vb.h, w: (1 + 2 * MARGIN) * vb.w, h: (1 + 2 * MARGIN) * vb.h };
+    const outside = view.x < drawn.x || view.y < drawn.y
+        || view.x + view.w > drawn.x + drawn.w || view.y + view.h > drawn.y + drawn.h;
+    if (outside || scale > MAX_SCALE) { commit(state); return; }
+    const tx = ((vb.x - view.x) / view.w) * state.size.w;
+    const ty = ((vb.y - view.y) / view.h) * state.size.h;
+    state.svg.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+    clearTimeout(state.settle);
+    state.settle = setTimeout(() => commit(state), SETTLE_MS);
+}
+
+/** Redraws the SVG for the current view, with the margin around it, and drops the transform. */
+function commit(state) {
+    clearTimeout(state.settle);
+    const { svg, size } = state;
+    const live = state.live;
+    // Keep the aspect ratio of the viewport so the zoom math stays simple.
+    const h = live.w * size.h / size.w;
+    const vb = { x: live.x, y: live.y + (live.h - h) / 2, w: live.w, h };
+    state.vb = state.live = vb;
+    svg.style.transformOrigin = `${MARGIN * size.w}px ${MARGIN * size.h}px`;
+    svg.style.transform = "";
+    svg.setAttribute("viewBox", `${vb.x - MARGIN * vb.w} ${vb.y - MARGIN * vb.h} ${(1 + 2 * MARGIN) * vb.w} ${(1 + 2 * MARGIN) * vb.h}`);
 }
 
 /** True when the phone layout is active (keep in sync with the media query in app.css). */
