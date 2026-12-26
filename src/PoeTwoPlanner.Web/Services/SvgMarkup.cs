@@ -15,6 +15,7 @@ namespace PoeTwoPlanner.Web.Services;
 public sealed class SvgMarkup(PassiveTree tree, NodeArt? art)
 {
     private readonly Dictionary<string, string> _symbolIds = SymbolIds(art);
+    private readonly HashSet<string> _roundIcons = RoundIcons(tree, art);
 
     public PassiveTree Tree { get; } = tree;
     public NodeArt? Art { get; } = art;
@@ -35,10 +36,24 @@ public sealed class SvgMarkup(PassiveTree tree, NodeArt? art)
             foreach (var (key, r) in sheet.Frames)
             {
                 var id = _symbolIds[key];
+                // Trim a pixel off each side: when the sheet is scaled, the edge pixels would otherwise blend in a
+                // sliver of the neighbouring sprite, which shows as a faint line beside the node.
+                var trim = r.W > 4 && r.H > 4 ? 1 : 0;
                 sb.Append("<symbol id=\"").Append(id).Append("\" viewBox=\"")
-                    .Append(r.X).Append(' ').Append(r.Y).Append(' ').Append(r.W).Append(' ').Append(r.H)
-                    .Append("\"><image href=\"").Append(href).Append("\" width=\"").Append(sheet.Width)
-                    .Append("\" height=\"").Append(sheet.Height).Append("\"/></symbol>");
+                    .Append(r.X + trim).Append(' ').Append(r.Y + trim).Append(' ')
+                    .Append(r.W - 2 * trim).Append(' ').Append(r.H - 2 * trim).Append("\">");
+                var round = _roundIcons.Contains(key);
+                if (round)
+                {
+                    // Ascendancy icons are square pictures; the game shows them cut to the round frame.
+                    sb.Append("<clipPath id=\"").Append(id).Append("c\"><circle cx=\"").Append(F(r.X + r.W / 2.0))
+                        .Append("\" cy=\"").Append(F(r.Y + r.H / 2.0)).Append("\" r=\"").Append(F(Math.Min(r.W, r.H) / 2.0))
+                        .Append("\"/></clipPath>");
+                }
+                sb.Append("<image href=\"").Append(href).Append("\" width=\"").Append(sheet.Width)
+                    .Append("\" height=\"").Append(sheet.Height).Append('"');
+                if (round) sb.Append(" clip-path=\"url(#").Append(id).Append("c)\"");
+                sb.Append("/></symbol>");
             }
         }
         return sb.ToString();
@@ -144,6 +159,20 @@ public sealed class SvgMarkup(PassiveTree tree, NodeArt? art)
     public static string F(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
 
     private static IEnumerable<SpriteSheet> Sheets(NodeArt art) => [art.ActiveIcons, art.InactiveIcons, art.Frames];
+
+    /// <summary>Sprite keys of the icons ascendancy nodes use, in either state.</summary>
+    private static HashSet<string> RoundIcons(PassiveTree tree, NodeArt? art)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        if (art is null) return keys;
+        foreach (var n in tree.Nodes)
+        {
+            if (!n.IsAscendancy) continue;
+            if (art.Icon(n, false) is { } inactive) keys.Add(inactive.Key);
+            if (art.Icon(n, true) is { } active) keys.Add(active.Key);
+        }
+        return keys;
+    }
 
     private static Dictionary<string, string> SymbolIds(NodeArt? art)
     {

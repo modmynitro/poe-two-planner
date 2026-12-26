@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using PoeTwoPlanner.Core.Character;
 using PoeTwoPlanner.Core.Planning;
+using PoeTwoPlanner.Core.Sprites;
 using PoeTwoPlanner.Core.Tree;
 using PoeTwoPlanner.Web.Services;
 
@@ -120,6 +121,23 @@ public sealed partial class SvgMarkupTests(TreeFixture f) : IClassFixture<TreeFi
         Assert.Contains("href=\"" + TreeService.AssetBase + f.Art.Frames.Image + "\"", defs);
         var uses = UseHref().Matches(svg.StaticNodes(Titan())).Select(m => m.Groups[1].Value).ToHashSet();
         Assert.Subset(symbols, uses);
+    }
+
+    [Fact]
+    public void Sprites_are_trimmed_and_ascendancy_icons_are_cut_round()
+    {
+        var defs = new SvgMarkup(f.Tree, f.Art).Defs();
+        static string Trimmed(SpriteRect r) => $"viewBox=\"{r.X + 1} {r.Y + 1} {r.W - 2} {r.H - 2}\">";
+
+        // Ascendancy icons are square pictures: their symbol clips them to a circle.
+        var ascendancyIcon = f.Art.Icon(f.Tree[f.Skill("AscendancyWarrior1Small1")], allocated: false)!.Value;
+        Assert.Contains(Trimmed(ascendancyIcon.Rect) + "<clipPath", defs);
+        // Main-tree icons and frames are left as they are, apart from the trimmed edge.
+        var mainIcon = f.Art.Icon(f.Tree[f.Skill("melee17")], allocated: false)!.Value;
+        Assert.Contains(Trimmed(mainIcon.Rect) + "<image", defs);
+        var frame = f.Art.Frame(f.Tree[f.Skill("AscendancyWarrior1Small1")], allocated: false)!.Value;
+        Assert.Contains(Trimmed(frame.Rect) + "<image", defs);
+        Assert.Equal(Regex.Count(defs, "<clipPath "), Regex.Count(defs, @"clip-path=""url\(#s\d+c\)"""));
     }
 
     [Fact]
