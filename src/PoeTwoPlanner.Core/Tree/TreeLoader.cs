@@ -18,22 +18,33 @@ public static class TreeLoader
         return Build(raw);
     }
 
+    /// <summary>
+    /// How far from the tree's centre an ascendancy's nodes may reach once moved there. The class starts sit about
+    /// 1,450 units out, so this leaves room for their art.
+    /// </summary>
+    public const double AscendancyRadius = 1150;
+
     private static PassiveTree Build(RawTree raw)
     {
         // Keep only real, positioned nodes. Nodes without a string id are placeholders, "root" is virtual.
+        static bool Kept(RawNode r, string key) => r.Id is not null && r.X is not null && r.Y is not null && int.TryParse(key, out _);
+        var placement = AscendancyPlacement(raw.Nodes.Where(e => Kept(e.Value, e.Key)).Select(e => e.Value));
+
         var nodes = new Dictionary<int, PassiveNode>();
         foreach (var (key, r) in raw.Nodes)
         {
-            if (r.Id is null || r.X is null || r.Y is null || !int.TryParse(key, out var skill)) continue;
+            if (!Kept(r, key)) continue;
+            var skill = int.Parse(key);
+            var (x, y) = Place(placement, r.AscendancyId, r.X!.Value, r.Y!.Value);
             nodes[skill] = new PassiveNode
             {
                 Skill = skill,
-                Id = r.Id,
+                Id = r.Id!,
                 Name = r.Name ?? "",
                 Icon = r.Icon ?? "",
                 Stats = r.Stats ?? [],
-                X = r.X.Value,
-                Y = r.Y.Value,
+                X = x,
+                Y = y,
                 Kind = KindOf(r),
                 AscendancyId = r.AscendancyId,
                 RequiredAscendancyId = r.UnlockConstraint?.Ascendancy,
@@ -64,7 +75,8 @@ public static class TreeLoader
                 if (!seen.Add(pair)) continue;
                 neighbors[from].Add(to);
                 neighbors[to].Add(from);
-                edges.Add(new PassiveEdge(pair.Item1, pair.Item2, FindArc(raw, from, to)));
+                var arc = FindArc(raw, from, to) is { } c ? Place(placement, a.AscendancyId, c.X, c.Y) : ((double, double)?)null;
+                edges.Add(new PassiveEdge(pair.Item1, pair.Item2, arc is var (ax, ay) ? new ArcCenter(ax, ay) : null));
             }
         }
 
@@ -89,8 +101,37 @@ public static class TreeLoader
             })
             .ToList();
 
-        return new PassiveTree(classes, nodes, edges, (raw.MinX, raw.MinY, raw.MaxX, raw.MaxY), unplannable);
+        // The data's bounds include the ascendancies' original spots around the edge; measure the tree as drawn.
+        var bounds = nodes.Count == 0
+            ? (raw.MinX, raw.MinY, raw.MaxX, raw.MaxY)
+            : (nodes.Values.Min(n => n.X), nodes.Values.Min(n => n.Y), nodes.Values.Max(n => n.X), nodes.Values.Max(n => n.Y));
+        return new PassiveTree(classes, nodes, edges, bounds, unplannable);
     }
+
+    /// <summary>
+    /// The data puts every ascendancy in its own spot around the edge of the tree. The game shows the chosen one in
+    /// the empty middle instead, so each is moved there: centred on the tree's origin and, if it is too big for the
+    /// ring of class starts, scaled down evenly (which keeps its arcs circular).
+    /// </summary>
+    private static Dictionary<string, (double CenterX, double CenterY, double Scale)> AscendancyPlacement(IEnumerable<RawNode> nodes)
+    {
+        var placement = new Dictionary<string, (double, double, double)>(StringComparer.Ordinal);
+        foreach (var group in nodes.Where(n => n.AscendancyId is not null).GroupBy(n => n.AscendancyId!))
+        {
+            var (minX, maxX) = (group.Min(n => n.X!.Value), group.Max(n => n.X!.Value));
+            var (minY, maxY) = (group.Min(n => n.Y!.Value), group.Max(n => n.Y!.Value));
+            var (cx, cy) = ((minX + maxX) / 2, (minY + maxY) / 2);
+            var reach = group.Max(n => Math.Sqrt(Math.Pow(n.X!.Value - cx, 2) + Math.Pow(n.Y!.Value - cy, 2)));
+            placement[group.Key] = (cx, cy, reach > AscendancyRadius ? AscendancyRadius / reach : 1);
+        }
+        return placement;
+    }
+
+    private static (double X, double Y) Place(
+        Dictionary<string, (double CenterX, double CenterY, double Scale)> placement, string? ascendancyId, double x, double y) =>
+        ascendancyId is not null && placement.TryGetValue(ascendancyId, out var p)
+            ? ((x - p.CenterX) * p.Scale, (y - p.CenterY) * p.Scale)
+            : (x, y);
 
     private static ArcCenter? FindArc(RawTree raw, int a, int b)
     {

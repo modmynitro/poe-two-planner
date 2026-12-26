@@ -11,7 +11,7 @@ export function init(svg, dotnet, bounds) {
         w: bounds.maxX - bounds.minX + 1000,
         h: bounds.maxY - bounds.minY + 1000,
     };
-    const state = { svg, dotnet, full, vb: { ...full }, drag: null, hovered: null, suppressClick: false,
+    const state = { svg, dotnet, full, vb: fitted(svg, full), drag: null, hovered: null, suppressClick: false,
                     pointers: new Map(), pinch: null, lastPointerType: "mouse" };
     apply(state);
 
@@ -118,7 +118,7 @@ export function init(svg, dotnet, bounds) {
     });
 
     return {
-        fit: () => { state.vb = { ...state.full }; apply(state); },
+        fit: () => { state.vb = fitted(svg, state.full); apply(state); },
         focus: (x, y, width) => {
             const aspect = svg.clientHeight / Math.max(svg.clientWidth, 1);
             state.vb = { x: x - width / 2, y: y - (width * aspect) / 2, w: width, h: width * aspect };
@@ -143,13 +143,20 @@ function pinchOf(pointers) {
 
 function zoomAt(state, clientX, clientY, factor) {
     const { svg, vb, full } = state;
-    const w = Math.min(Math.max(vb.w * factor, 800), full.w * 1.5);
+    const w = Math.min(Math.max(vb.w * factor, 800), fitted(svg, full).w * 1.5);
     const f = w / vb.w;
     const r = svg.getBoundingClientRect();
     const px = vb.x + ((clientX - r.left) / r.width) * vb.w;
     const py = vb.y + ((clientY - r.top) / r.height) * vb.h;
     state.vb = { x: px - (px - vb.x) * f, y: py - (py - vb.y) * f, w, h: vb.h * f };
     apply(state);
+}
+
+/** A view box that shows all of `full`, widened when the element is wider than the tree. */
+function fitted(svg, full) {
+    const aspect = svg.clientHeight / Math.max(svg.clientWidth, 1) || full.h / full.w;
+    const w = Math.max(full.w, full.h / aspect);
+    return { x: full.x + (full.w - w) / 2, y: full.y, w, h: full.h };
 }
 
 function apply(state) {
