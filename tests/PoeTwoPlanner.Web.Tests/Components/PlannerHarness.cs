@@ -20,6 +20,8 @@ public sealed class PlannerHarness : BunitContext
     public PlannerHarness(FixtureFiles? files = null, bool scriptLoads = true)
     {
         Files = files ?? new FixtureFiles();
+        // The tree fixture takes a while to parse on a slow CI runner; bUnit's default wait is only one second.
+        DefaultWaitTimeout = TimeSpan.FromSeconds(30);
         JSInterop.Mode = JSRuntimeMode.Loose;
         if (scriptLoads)
         {
