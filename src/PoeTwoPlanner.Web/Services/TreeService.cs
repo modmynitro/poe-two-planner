@@ -4,7 +4,7 @@ using PoeTwoPlanner.Core.Tree;
 namespace PoeTwoPlanner.Web.Services;
 
 /// <summary>Loads the passive tree data and node art once per app session.</summary>
-public sealed class TreeService(HttpClient http, ILogger<TreeService> logger)
+public sealed partial class TreeService(HttpClient http, ILogger<TreeService> logger)
 {
     public const string AssetBase = "data/assets/";
 
@@ -31,10 +31,13 @@ public sealed class TreeService(HttpClient http, ILogger<TreeService> logger)
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or System.Text.Json.JsonException)
         {
-            logger.LogWarning(ex, "Could not load node art; drawing plain shapes instead.");
+            LogArtFailed(logger, ex);
             return null;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not load node art; drawing plain shapes instead.")]
+    private static partial void LogArtFailed(ILogger logger, Exception ex);
 
     private async Task<SpriteSheet> LoadSheetAsync(string file)
     {

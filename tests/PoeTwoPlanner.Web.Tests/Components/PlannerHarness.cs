@@ -101,7 +101,7 @@ public sealed class FixtureFiles : HttpMessageHandler
 
     public List<string> Requested { get; } = [];
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var path = request.RequestUri!.AbsolutePath.TrimStart('/');
         lock (Requested) Requested.Add(path);

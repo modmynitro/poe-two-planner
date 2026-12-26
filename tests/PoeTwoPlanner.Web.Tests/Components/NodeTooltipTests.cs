@@ -62,7 +62,7 @@ public sealed class NodeTooltipTests(TreeFixture f) : BunitContext, IClassFixtur
         {
             Id = "x",
             AdditionalText = "Take this <b>{<gold>{early}}",
-            LevelInterval = JsonDocument.Parse("[10, 20]").RootElement,
+            LevelInterval = JsonElement.Parse("[10, 20]"),
         };
         var cut = Render(Node(n => n.Kind == NodeKind.Small), p => p.Add(x => x.Entry, entry).Add(x => x.WeaponSet, 2));
 
@@ -74,7 +74,7 @@ public sealed class NodeTooltipTests(TreeFixture f) : BunitContext, IClassFixtur
     [Fact]
     public void A_single_level_reads_as_from_that_level()
     {
-        var entry = new BuildPassive { Id = "x", LevelInterval = JsonDocument.Parse("12").RootElement };
+        var entry = new BuildPassive { Id = "x", LevelInterval = JsonElement.Parse("12") };
         var cut = Render(Node(n => n.Kind == NodeKind.Small), p => p.Add(x => x.Entry, entry));
         Assert.Equal("Levels 12+", cut.Find(".tooltip-meta").TextContent);
     }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using PoeTwoPlanner.Core.Build;
 using PoeTwoPlanner.Core.Planning;
@@ -26,12 +27,12 @@ public sealed class PlannerTests(TreeFixture f) : IClassFixture<TreeFixture>, ID
     private static string AscendancyOptions(IRenderedComponent<Planner> cut) =>
         string.Join(",", cut.FindAll("select")[1].QuerySelectorAll("option").Select(o => o.TextContent));
 
-    private TreeView View(IRenderedComponent<Planner> cut) => cut.FindComponent<TreeView>().Instance;
+    private static TreeView View(IRenderedComponent<Planner> cut) => cut.FindComponent<TreeView>().Instance;
 
     // An unallocated node a few steps from the current start.
     private int NodeAt(IRenderedComponent<Planner> cut, int steps)
     {
-        var a = new Allocation(f.Tree, int.Parse(cut.Find("select").GetAttribute("value")!));
+        var a = new Allocation(f.Tree, int.Parse(cut.Find("select").GetAttribute("value")!, CultureInfo.InvariantCulture));
         return f.Tree.Nodes.First(n => !n.IsAscendancy && a.PathTo(n.Skill).Count == steps).Skill;
     }
 
@@ -39,7 +40,7 @@ public sealed class PlannerTests(TreeFixture f) : IClassFixture<TreeFixture>, ID
     public void Starts_as_an_empty_warrior_plan()
     {
         var cut = RenderPlanner();
-        Assert.Equal(f.ClassIndex("Warrior").ToString(), cut.Find("select").GetAttribute("value"));
+        Assert.Equal(f.ClassIndex("Warrior").ToString(CultureInfo.InvariantCulture), cut.Find("select").GetAttribute("value"));
         Assert.Equal("0", Points(cut));
         Assert.Equal("0 pts", cut.Find(".points-chip").TextContent.Trim());
         Assert.Empty(cut.FindAll(".messages"));
@@ -68,7 +69,7 @@ public sealed class PlannerTests(TreeFixture f) : IClassFixture<TreeFixture>, ID
         ctx.Draft(WitchBuild);
         var cut = RenderPlanner();
         cut.WaitForAssertion(() => Assert.Equal("3", Points(cut)));
-        Assert.Equal(f.ClassIndex("Witch").ToString(), cut.Find("select").GetAttribute("value"));
+        Assert.Equal(f.ClassIndex("Witch").ToString(CultureInfo.InvariantCulture), cut.Find("select").GetAttribute("value"));
         Assert.Equal("Witch3", cut.FindAll("select")[1].GetAttribute("value"));
         Assert.Equal("Lich", cut.Find("input").GetAttribute("value"));
     }
@@ -170,13 +171,13 @@ public sealed class PlannerTests(TreeFixture f) : IClassFixture<TreeFixture>, ID
         var cut = RenderPlanner();
         cut.InvokeAsync(() => View(cut).OnNodeClick(NodeAt(cut, 3)));
 
-        cut.Find("select").Change(f.ClassIndex("Witch").ToString());
+        cut.Find("select").Change(f.ClassIndex("Witch").ToString(CultureInfo.InvariantCulture));
         Assert.Contains("Infernalist", AscendancyOptions(cut));
         Assert.Equal("3", Points(cut));
         Assert.Contains("3 allocated passive(s) are not connected to the Witch start.", Messages(cut));
 
         // The same class again changes nothing.
-        cut.Find("select").Change(f.ClassIndex("Witch").ToString());
+        cut.Find("select").Change(f.ClassIndex("Witch").ToString(CultureInfo.InvariantCulture));
         Assert.Equal("3", Points(cut));
     }
 
@@ -192,8 +193,8 @@ public sealed class PlannerTests(TreeFixture f) : IClassFixture<TreeFixture>, ID
         Assert.Equal("1", cut.FindAll(".points strong")[1].TextContent);
 
         ctx.Confirm(false);
-        cut.Find("select").Change(f.ClassIndex("Warrior").ToString());
-        Assert.Equal(f.ClassIndex("Witch").ToString(), cut.Find("select").GetAttribute("value"));
+        cut.Find("select").Change(f.ClassIndex("Warrior").ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(f.ClassIndex("Witch").ToString(CultureInfo.InvariantCulture), cut.Find("select").GetAttribute("value"));
         Assert.Equal("1", cut.FindAll(".points strong")[1].TextContent);
     }
 
@@ -379,7 +380,7 @@ public sealed class PlannerTests(TreeFixture f) : IClassFixture<TreeFixture>, ID
     public void Searching_counts_the_matches()
     {
         var cut = RenderPlanner();
-        cut.FindAll("input").Single(i => i.GetAttribute("placeholder")?.StartsWith("e.g.") == true).Input("Armour");
+        cut.FindAll("input").Single(i => i.GetAttribute("placeholder")?.StartsWith("e.g.", StringComparison.Ordinal) == true).Input("Armour");
         Assert.Matches(@"^\d+ matching nodes highlighted$", cut.Find("section .hint").TextContent);
     }
 
@@ -405,7 +406,7 @@ public sealed class PlannerTests(TreeFixture f) : IClassFixture<TreeFixture>, ID
         // Locating a next step selects it and moves the view there.
         cut.Find(".sync details[open] li button").Click();
         Assert.Single(cut.FindAll(".sheet"));
-        Assert.Equal(5000.0, ctx.View.Invocations["focus"].Last().Arguments[2]);
+        Assert.Equal(5000.0, ctx.View.Invocations["focus"][^1].Arguments[2]);
 
         cut.FindAll(".sync .row button").Single(b => b.TextContent == "Clear").Click();
         Assert.Empty(cut.FindAll(".diff-counts"));

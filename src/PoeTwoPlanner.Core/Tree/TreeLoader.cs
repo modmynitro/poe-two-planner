@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace PoeTwoPlanner.Core.Tree;
@@ -34,7 +35,7 @@ public static class TreeLoader
         foreach (var (key, r) in raw.Nodes)
         {
             if (!Kept(r, key)) continue;
-            var skill = int.Parse(key);
+            var skill = int.Parse(key, CultureInfo.InvariantCulture);
             var (x, y) = Place(placement, r.AscendancyId, r.X!.Value, r.Y!.Value);
             nodes[skill] = new PassiveNode
             {
@@ -137,8 +138,8 @@ public static class TreeLoader
     {
         foreach (var (from, to) in new[] { (a, b), (b, a) })
         {
-            if (!raw.Nodes.TryGetValue(from.ToString(), out var r) || r.Connections is null) continue;
-            var c = r.Connections.FirstOrDefault(c => c.To == to.ToString());
+            if (!raw.Nodes.TryGetValue(from.ToString(CultureInfo.InvariantCulture), out var r) || r.Connections is null) continue;
+            var c = r.Connections.FirstOrDefault(c => c.To == to.ToString(CultureInfo.InvariantCulture));
             if (c is { Orbit: not 0, OrbitX: { } x, OrbitY: { } y }) return new ArcCenter(x, y);
             if (c is not null) return null;
         }

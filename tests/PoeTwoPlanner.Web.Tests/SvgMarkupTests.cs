@@ -56,7 +56,7 @@ public sealed partial class SvgMarkupTests(TreeFixture f) : IClassFixture<TreeFi
 
         var edges = svg.AllocatedEdges(a);
         Assert.Equal("", before);
-        Assert.Equal(a.Allocated.Count - 2, Regex.Matches(edges, "<path ").Count); // a tree: edges = nodes - 1, per root
+        Assert.Equal(a.Allocated.Count - 2, Regex.Count(edges, "<path ")); // a tree: edges = nodes - 1, per root
         Assert.All(Regex.Matches(edges, "class=\"([^\"]+)\"").Select(m => m.Groups[1].Value), c => Assert.StartsWith("e a", c));
         Assert.Contains("<use href=\"#s", svg.AllocatedNodes(a));
     }
@@ -68,7 +68,7 @@ public sealed partial class SvgMarkupTests(TreeFixture f) : IClassFixture<TreeFi
         var svg = new SvgMarkup(f.Tree, f.Art);
         var visibleEdges = f.Tree.Edges.Count(e => SvgMarkup.IsVisible(f.Tree[e.From], a) && SvgMarkup.IsVisible(f.Tree[e.To], a));
 
-        Assert.Equal(visibleEdges, Regex.Matches(svg.StaticEdges(a), "<path ").Count);
+        Assert.Equal(visibleEdges, Regex.Count(svg.StaticEdges(a), "<path "));
         Assert.Contains("class=\"e asc\"", svg.StaticEdges(a));
         Assert.Contains("<use href=\"#s", svg.StaticNodes(a));
     }
@@ -141,7 +141,7 @@ public sealed partial class SvgMarkupTests(TreeFixture f) : IClassFixture<TreeFi
         var expected = f.Tree.Nodes.Count(n => SvgMarkup.IsVisible(n, a) && SvgMarkup.Matches(n, "resolute technique"));
 
         Assert.True(expected > 0);
-        Assert.Equal(expected, Regex.Matches(svg.Marks(a, NoWeaponSets, "  Resolute Technique ", null), "ring match").Count);
+        Assert.Equal(expected, Regex.Count(svg.Marks(a, NoWeaponSets, "  Resolute Technique ", null), "ring match"));
         Assert.Equal("", svg.Marks(a, NoWeaponSets, "   ", null));
     }
 
@@ -162,9 +162,9 @@ public sealed partial class SvgMarkupTests(TreeFixture f) : IClassFixture<TreeFi
 
         var marks = new SvgMarkup(f.Tree, f.Art).Marks(plan, NoWeaponSets, null, diff);
 
-        Assert.Equal(diff.Missing.Count, Regex.Matches(marks, "ring missing").Count);
+        Assert.Equal(diff.Missing.Count, Regex.Count(marks, "ring missing"));
         Assert.Single(Regex.Matches(marks, "ring extra"));
-        var numbers = Regex.Matches(marks, "<text class=\"step\"[^>]*>(\\d+)</text>").Select(m => int.Parse(m.Groups[1].Value)).ToList();
+        var numbers = Regex.Matches(marks, "<text class=\"step\"[^>]*>(\\d+)</text>").Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToList();
         Assert.Equal(Enumerable.Range(1, SvgMarkup.NumberedSteps), numbers);
     }
 
