@@ -45,6 +45,27 @@ public sealed partial class SvgMarkupTests(TreeFixture f) : IClassFixture<TreeFi
         Assert.Contains($"data-s=\"{otherStart.Skill}\" class=\"off\"", markup);
     }
 
+    [Theory]
+    [InlineData(1, 0, 1, 0)] // the end node is set 1: only its edge to the shared node before it is coloured
+    [InlineData(1, 1, 2, 0)] // both in set 1: both edges of the node before it are set 1 too
+    [InlineData(1, 2, 0, 1)] // different sets: their shared edge stays plain, the edge before is set 2
+    public void Allocated_edges_take_the_colour_of_their_weapon_set(int endSet, int beforeSet, int ws1Edges, int ws2Edges)
+    {
+        var a = Titan();
+        var end = f.Skill("melee18"); // start -> melee17 -> melee18
+        a.Toggle(end);
+        var before = f.Tree[end].Neighbors.Single(a.IsAllocated);
+        Assert.Equal(f.Skill("melee17"), before);
+        var sets = new Dictionary<int, int> { [end] = endSet };
+        if (beforeSet != 0) sets[before] = beforeSet;
+
+        var edges = new SvgMarkup(f.Tree, f.Art).AllocatedEdges(a, sets);
+
+        Assert.Equal(ws1Edges, Regex.Count(edges, "class=\"e a ws1\""));
+        Assert.Equal(ws2Edges, Regex.Count(edges, "class=\"e a ws2\""));
+        Assert.DoesNotContain("ws", new SvgMarkup(f.Tree, f.Art).AllocatedEdges(a));
+    }
+
     [Fact]
     public void Allocated_layers_only_contain_allocated_nodes()
     {

@@ -45,10 +45,14 @@ public sealed class SvgMarkup(PassiveTree tree, NodeArt? art)
     }
 
     /// <summary>Every visible edge, unallocated style.</summary>
-    public string StaticEdges(Allocation allocation) => Edges(allocation, allocatedOnly: false);
+    public string StaticEdges(Allocation allocation) => Edges(allocation, null, allocatedOnly: false);
 
-    /// <summary>Edges between two allocated nodes, drawn over the static ones.</summary>
-    public string AllocatedEdges(Allocation allocation) => Edges(allocation, allocatedOnly: true);
+    /// <summary>
+    /// Edges between two allocated nodes, drawn over the static ones. An edge leading to a weapon-set node takes that
+    /// set's colour, so each set's branch can be told apart from the shared tree.
+    /// </summary>
+    public string AllocatedEdges(Allocation allocation, IReadOnlyDictionary<int, int>? weaponSets = null) =>
+        Edges(allocation, weaponSets, allocatedOnly: true);
 
     /// <summary>Every visible node in its unallocated look.</summary>
     public string StaticNodes(Allocation allocation)
@@ -151,7 +155,7 @@ public sealed class SvgMarkup(PassiveTree tree, NodeArt? art)
         return ids;
     }
 
-    private string Edges(Allocation allocation, bool allocatedOnly)
+    private string Edges(Allocation allocation, IReadOnlyDictionary<int, int>? weaponSets, bool allocatedOnly)
     {
         var sb = new StringBuilder(allocatedOnly ? 4096 : Tree.Edges.Count * 64);
         foreach (var e in Tree.Edges)
@@ -160,10 +164,20 @@ public sealed class SvgMarkup(PassiveTree tree, NodeArt? art)
             if (!IsVisible(a, allocation) || !IsVisible(b, allocation)) continue;
             var allocated = allocation.IsAllocated(a.Skill) && allocation.IsAllocated(b.Skill);
             if (allocatedOnly && !allocated) continue;
-            sb.Append("<path class=\"e").Append(allocatedOnly ? " a" : "").Append(a.IsAscendancy ? " asc" : "")
-                .Append("\" d=\"").Append(PathData(e)).Append("\"/>");
+            sb.Append("<path class=\"e").Append(allocatedOnly ? " a" : "").Append(a.IsAscendancy ? " asc" : "");
+            if (allocatedOnly && EdgeWeaponSet(weaponSets, a.Skill, b.Skill) is { } ws) sb.Append(" ws").Append(ws);
+            sb.Append("\" d=\"").Append(PathData(e)).Append("\"/>");
         }
         return sb.ToString();
+    }
+
+    /// <summary>The weapon set of an edge's nodes: the one set either end belongs to, or null if neither or both differ.</summary>
+    private static int? EdgeWeaponSet(IReadOnlyDictionary<int, int>? weaponSets, int a, int b)
+    {
+        if (weaponSets is null) return null;
+        int? wa = weaponSets.TryGetValue(a, out var x) ? x : null;
+        int? wb = weaponSets.TryGetValue(b, out var y) ? y : null;
+        return wa is null ? wb : wb is null || wb == wa ? wa : null;
     }
 
     private void AppendNode(StringBuilder sb, PassiveNode n, bool allocated, bool selectable)

@@ -106,7 +106,7 @@
         if (dynamicKey != _dynamicKey)
         {
             _dynamicKey = dynamicKey;
-            _allocatedEdges = new MarkupString(_markup.AllocatedEdges(Allocation));
+            _allocatedEdges = new MarkupString(_markup.AllocatedEdges(Allocation, WeaponSets));
             _allocatedNodes = new MarkupString(_markup.AllocatedNodes(Allocation));
             _marks = new MarkupString(_markup.Marks(Allocation, WeaponSets, Search, Diff));
         }

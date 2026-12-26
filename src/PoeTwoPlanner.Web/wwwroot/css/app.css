@@ -357,6 +357,8 @@ svg.tree.dragging { cursor: grabbing; }
 .edges path { fill: none; stroke: #39342a; stroke-width: 18; }
 .edges path.asc { stroke: #3c4a52; }
 .edges path.a { stroke: var(--alloc-edge); stroke-width: 26; }
+.edges path.a.ws1 { stroke: var(--ws1); }
+.edges path.a.ws2 { stroke: var(--ws2); }
 
 .nodes { pointer-events: none; }
 .nodes circle { fill: #1d1b18; stroke: #57513f; stroke-width: 10; }
